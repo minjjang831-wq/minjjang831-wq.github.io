@@ -148,7 +148,7 @@
   .gmid{position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--dimmer);}
   .gq{position:absolute;top:0;bottom:0;width:1px;background:repeating-linear-gradient(180deg,var(--line) 0 3px,transparent 3px 6px);}
   .gbase{position:absolute;top:0;bottom:0;width:2px;background:rgba(226,169,75,.75);transition:left .6s ease;}
-  .gbase::after{content:"그냥 찍기";position:absolute;top:3px;left:5px;font-family:var(--mono);font-size:9px;color:var(--amb);white-space:nowrap;}
+  .gbase::after{content:"상승 비율";position:absolute;top:3px;left:5px;font-family:var(--mono);font-size:9px;color:var(--amb);white-space:nowrap;}
   .gneedle{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--sig);
            box-shadow:0 0 12px 2px rgba(90,175,203,.5);transition:left .6s cubic-bezier(.22,1,.36,1);}
   .gneedle::before{content:"";position:absolute;top:2px;left:-4px;border:5px solid transparent;border-top-color:var(--sig);}
@@ -314,6 +314,7 @@
   .mnote{font-size:12px;color:var(--dim);line-height:1.58;margin:9px 0 0;}
   .mnote strong{color:var(--text);font-weight:500;}
   tr.hl td{background:rgba(90,175,203,.09);color:var(--text);}
+  .mtag{margin-left:6px;font-size:9.5px;padding:0 5px;border-radius:8px;border:1px solid rgba(90,175,203,.45);color:var(--sig);}
   @media(max-width:560px){
     .cbar{grid-template-columns:1fr 84px 58px;}
     .mbox{padding:13px 13px 18px;}
@@ -332,7 +333,8 @@
       </div>
     </div>
     <nav class="tabs" id="coins"></nav>
-    <button class="btn" id="refresh">재계산</button>
+    <button class="btn" id="refresh" title="저장된 구성으로 최종 학습만">재계산</button>
+    <button class="btn quiet" id="research" title="재료 묶음 탐색과 검증부터 다시">재탐색</button>
   </header>
 
   <div class="statusbar">
@@ -362,8 +364,7 @@
 
     <section class="card s12" id="manualPanel" style="display:none">
       <div class="chead"><span class="ctitle">수동 입력</span></div>
-      <p class="note" style="margin-bottom:12px">채팅 창 안에서는 바깥 인터넷에서 값을 가져올 수 없다. 이 파일을 내려받아 브라우저로 열면 알아서 가져온다.
-      지금 바로 보고 싶으면 한 시간마다 적힌 가격표를 넣어라. 시각, 시작 값, 가장 높았던 값, 가장 낮았던 값, 끝난 값, 거래량이 줄줄이 적힌 파일이면 되고 400줄쯤은 있어야 한다.</p>
+      <p class="note" style="margin-bottom:12px">시세 수신 실패 시 사용. 1시간봉 CSV 또는 JSON(시각, 시가, 고가, 저가, 종가, 거래량), 400줄 이상.</p>
       <input type="file" id="fileIn" accept=".csv,.json,.txt" style="margin-bottom:12px">
       <textarea id="pasteIn" rows="4" placeholder="여기에 붙여넣기"></textarea>
       <div style="margin-top:12px"><button class="btn" id="applyData">적용</button></div>
@@ -386,10 +387,7 @@
         <button class="btn quiet" id="tgTest">시험 전송</button>
         <button class="btn" id="tgNow">지금 전체 계산</button>
       </div>
-      <p class="note" style="margin-top:11px">이 창이 열려 있는 동안에만 돌아간다. 창을 닫거나 컴퓨터가 잠들면 멈춘다.
-      다른 탭에 가 있어도 돌아가지만 브라우저가 숨은 탭을 늦추기 때문에 몇십 초 늦게 도착할 수 있다.
-      토큰은 이 브라우저 저장소에 그대로 들어간다. 남이 쓰는 컴퓨터에서는 켜지 마라.
-      끊기지 않는 전송이 필요하면 이 계산을 서버로 옮기고 정해진 시각에 부르는 방식으로 바꿔야 한다.</p>
+      <p class="note" style="margin-top:11px">창이 열려 있는 동안만 동작. 토큰은 브라우저 저장소에 평문 저장.</p>
     </section>
 
     <section class="card s8" id="dirPanel" style="display:none">
@@ -409,7 +407,7 @@
           <div class="gbase" id="gBase"></div>
           <div class="gneedle" id="gNeedle"></div>
         </div>
-        <div class="gscale"><span>40</span><span>45</span><span>50</span><span>55</span><span>60</span></div>
+        <div class="gscale" id="gScale"><span>48</span><span>49</span><span>50</span><span>51</span><span>52</span></div>
       </div>
       <p class="note" style="margin-top:12px" id="dirNote"></p>
     </section>
@@ -466,22 +464,20 @@
     <section class="card s8" id="chartPanel" style="display:none">
       <div class="chead">
         <span class="ctitle">가격 추이 · 예측 구간</span>
-        <span class="cmeta">그래프를 짚으면 그때 값이 나온다</span>
+        <span class="cmeta">짚으면 값 표시</span>
       </div>
       <canvas id="chart" height="320"></canvas>
-      <p class="note" style="margin-top:10px">흰 선은 지금까지 실제로 지나온 가격이다. 오른쪽 끝에 세워 둔 막대가 한 시간 뒤 가격이 있을 만한 자리다.
-      진한 칸에 들어올 일이 열 번 중 일곱 번쯤, 연한 칸까지 넓히면 열 번 중 아홉 번을 넘는다.
-      노란 가로선이 이 프로그램이 찍은 값이고, 점선은 그냥 지금 가격이다.
-      두 선이 거의 붙어 있는데 막대만 길다면, 찍은 값이 빗나가는 폭 안에 파묻혀 있다는 뜻이다.</p>
+      <p class="note" style="margin-top:10px">오른쪽 막대: 진한 칸 1시그마, 연한 칸 2시그마. 노란 선 예측가, 점선 현재가.</p>
     </section>
 
     <section class="card s4" id="uncPanel" style="display:none">
       <div class="chead"><span class="ctitle">오차 범위</span></div>
-      <span class="lab">68% 구간 · 열 번 중 일곱 번</span>
+      <span class="lab">1시그마 구간</span>
       <div class="val" id="band1" style="font-size:15px">—</div>
       <div style="margin-top:14px">
-        <div class="kv"><span>1시간 오차 폭</span><b id="uSigma">—</b></div>
+        <div class="kv"><span>오차 폭 (현재 변동성 기준)</span><b id="uSigma">—</b></div>
         <div class="kv"><span>예측 대 오차 비율</span><b id="snr">—</b></div>
+        <div class="kv"><span>검증 포함률 1σ · 2σ</span><b id="uCover">—</b></div>
       </div>
       <div class="meter"><i id="snrMeter"></i></div>
       <p class="note" style="margin-top:10px" id="snrText"></p>
@@ -493,12 +489,12 @@
         <span class="cmeta" id="valMeta"></span>
       </div>
       <div class="kpis wide">
-        <div class="kpi"><span class="k">방향 적중</span><span class="v" id="mHit">—</span><span class="n">모든 시간을 다 예측했을 때</span></div>
-        <div class="kpi"><span class="k">기준 적중</span><span class="v" id="mUp">—</span><span class="n">매번 한쪽으로만 찍기</span></div>
-        <div class="kpi"><span class="k">초과 적중</span><span class="v" id="mEdge">—</span><span class="n">찍기보다 얼마나 나은가</span></div>
-        <div class="kpi"><span class="k">오차 개선</span><span class="v" id="mImp">—</span><span class="n">예측을 안 했을 때와 비교</span></div>
-        <div class="kpi"><span class="k">상위 신호 적중</span><span class="v" id="mTop">—</span><span class="n" id="mTopNote">가장 센 10퍼센트</span></div>
-        <div class="kpi"><span class="k">오차 폭</span><span class="v" id="mSigma">—</span><span class="n">한 시간 동안의 변화율</span></div>
+        <div class="kpi"><span class="k">방향 적중</span><span class="v" id="mHit">—</span><span class="n">전체 시간</span></div>
+        <div class="kpi"><span class="k">기준 적중</span><span class="v" id="mUp">—</span><span class="n">한쪽 찍기</span></div>
+        <div class="kpi"><span class="k">초과 적중</span><span class="v" id="mEdge">—</span><span class="n">적중 − 기준</span></div>
+        <div class="kpi"><span class="k">오차 개선</span><span class="v" id="mImp">—</span><span class="n">무예측 대비 RMSE</span></div>
+        <div class="kpi"><span class="k">상위 신호 적중</span><span class="v" id="mTop">—</span><span class="n" id="mTopNote">상위 10%</span></div>
+        <div class="kpi"><span class="k">표준화 오차</span><span class="v" id="mSigma">—</span><span class="n">24시간 변동성 대비</span></div>
       </div>
       <div class="tiers">
         <span class="lab">신호 강도별 성적</span>
@@ -509,114 +505,17 @@
 
 
     <section class="s12" style="margin-top:6px">
-      <span class="lab" style="margin-bottom:9px">방법론</span>
-
-      <details open>
-        <summary>방향 우선 구조</summary>
-        <div class="body">
-          <p>예전에는 계산기가 둘이었다. 하나는 오를지 내릴지를 맞히고, 다른 하나는 가격을 맞혔다.
-          서로 상의를 안 하니까 한쪽은 오른다고 하는데 다른 쪽은 값이 내려간다고 하는 일이 생겼다.
-          한 사람이 왼쪽으로 가자면서 오른쪽으로 걸어가는 꼴이다.</p>
-          <p><strong>그래서 순서를 정해 줬다.</strong> 먼저 방향 담당이 오를 확률을 말한다. 폭 담당은 방향에는 입을 대지 않고,
-          한 시간 동안 얼마나 크게 움직일지 그 크기만 말한다. 그다음 둘을 곱한다.
-          확률에서 0.5를 빼고 두 배 하면 방향 점수가 나오는데, 확률이 반반이면 이 점수가 0이 된다.
-          0을 곱하면 무엇을 곱해도 0이니까 예상 가격은 지금 가격과 똑같아진다.
-          확률이 오른다는 쪽이면 점수가 0보다 크고, 폭은 항상 0보다 크니까 곱한 값도 반드시 0보다 크다.
-          그래서 확률과 가격이 서로 반대로 말할 방법이 아예 없어졌다.</p>
-          <p><strong>이건 꼼수가 아니다.</strong> 오를 때와 내릴 때 움직이는 크기가 비슷하다고 보면,
-          한 시간 뒤 변화율의 평균은 원래 이 곱셈으로 나온다. 부호를 억지로 맞추려고 끼워 넣은 규칙이 아니라,
-          확률과 크기를 따로 구했을 때 저절로 나오는 식이다.
-          대신 오를 때와 내릴 때 크기가 다르다는 정보는 버렸다. 한 시간짜리 기록으로는 그 차이를 믿을 만하게 잴 수 없어서다.</p>
-          <p><strong>고를 때 보는 것도 방향 하나다.</strong> 여러 방법 중에 무엇을 쓸지 정할 때 방향을 얼마나 맞혔는지만 본다.
-          가격 오차는 보지 않는다. 가격이 방향에 매달려 있으니 방향이 좋아지면 가격도 따라 좋아지고,
-          두 가지를 같이 보면 어느 쪽도 제대로 좋아지지 않기 때문이다.</p>
-        </div>
-      </details>
-
       <details>
-        <summary>가격을 직접 맞히지 않는 이유</summary>
+        <summary>방법 요약</summary>
         <div class="body">
-          <p>한 시간 뒤 가격은 지금 가격과 거의 같다. 그래서 가격을 맞혀 보라고 시키면 계산기는 꾀를 부린다.
-          지금 가격을 그대로 베껴 쓰고는 백 점에 가까운 성적표를 받아 온다.
-          잘 맞힌 게 아니라 문제를 잘못 낸 것이다. 그래서 가격 대신 몇 퍼센트 오르내릴지를 맞히게 했다.</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>코인별 조정과 검증 분리</summary>
-        <div class="body">
-          <p>코인은 성격이 서로 다르다. 어떤 코인은 바로 직전 한두 시간에 민감하게 반응하고,
-          어떤 코인은 며칠치 흐름이 더 중요하다. 그래서 얼마나 옛날 것까지 볼지, 평균을 몇 시간씩 묶어서 낼지를
-          몇 가지로 만들어 두고 코인마다 따로 시험한다. 그리고 그중에서 잘 나온 몇 가지를 골라 답을 평균 낸다.
-          선물 시장 자료를 쓸지 말지도 코인마다 다르게 정한다.</p>
-          <p><strong>고른 다음 그 점수를 자랑하면 반칙이다.</strong> 열 명이 주사위를 굴려서 제일 큰 수가 나온 사람을 뽑고는
-          저 사람은 주사위를 잘 굴린다고 말하는 것과 같다. 그래서 앞쪽 기록으로만 방법을 고르고,
-          뒤쪽 기록은 손도 대지 않고 숨겨 뒀다가 다 정해진 뒤에 딱 한 번 채점한다.
-          그러니 성적표 숫자가 고를 때 봤던 숫자보다 낮은 게 오히려 정상이다.</p>
-          <p><strong>공정하게 시험하는 법.</strong> 사람도 시험 문제를 미리 보면 안 되듯이 계산기도 미래를 보면 안 된다.
-          지난 구간으로만 연습시키고 그다음 구간을 맞히게 한 다음, 이걸 조금씩 앞으로 밀면서 여러 번 되풀이한다.
-          평균 같은 것도 연습 구간 안에서만 구하고, 아직 끝나지 않은 지금 이 시간의 기록은 아예 뺀다.</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>기준선 비교와 과적합 경계</summary>
-        <div class="body">
-          <p>코인은 오랜 기간을 놓고 보면 오른 시간이 조금 더 많았다. 그래서 아무 생각 없이 매번 오른다고만 찍어도
-          50퍼센트를 살짝 넘긴다. 맞힌 비율이 52퍼센트라고 하면 잘한 것 같지만, 그냥 찍기가 51퍼센트였다면
-          진짜 실력은 1퍼센트포인트뿐이다. 성적표의 진짜 실력 칸이 바로 그 차이다.
-          이 칸이 0에 가까우면 이 프로그램은 사실상 아무 일도 하지 않은 것이다.</p>
-          <p>맞힌 비율이 55퍼센트를 넘으면 기뻐하기 전에 의심해야 한다. 실력이 좋아서가 아니라
-          어딘가에서 미래 답안지가 새어 들어왔거나, 시험한 기간이 한쪽으로만 쭉 오른 별난 구간이었을 가능성이 크다.
-          가격 맞히기에서는 좋은 성적을 먼저 의심하는 게 정상이다.</p>
-          <p><strong>신호가 셀 때만 예측한다.</strong> 모든 시간을 다 맞히려 들면 성적이 그냥 찍기 근처에 머문다.
-          시험에서 아는 문제만 풀고 모르는 문제는 넘기면 정답률이 올라가는 것과 같다.
-          그래서 신호가 얼마나 센지를 재서, 센 것만 골랐을 때의 성적을 따로 보여준다. 대신 예측하는 횟수가 줄어든다.</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>예측력 개선 내역</summary>
-        <div class="body">
-          <p><strong>하나만 뽑지 않고 여러 개를 평균 낸다.</strong> 예전에는 여러 방법을 시험해서 성적이 제일 좋은 하나만 썼다.
-          그런데 그 하나는 실력이 좋아서가 아니라 그 구간에서 운이 좋아 1등을 했을 수 있다.
-          운은 다음 구간까지 따라오지 않으니 순위는 쉽게 뒤집힌다. 그래서 위에서 세 가지를 골라 각자가 낸 확률을 평균 낸다.
-          한 방법이 크게 헛발질을 해도 다른 둘이 반대쪽으로 끌어당겨 준다.</p>
-          <p><strong>규제 강도를 덜 흔들리는 잣대로 고른다.</strong> 계산기가 지난 기록을 얼마나 세게 믿을지 정하는 손잡이가 있다.
-          예전에는 맞힌 개수가 제일 많은 자리에 손잡이를 놓았다. 맞았다 틀렸다만 세는 잣대라, 몇 개만 뒤집혀도 손잡이가 확 움직였다.
-          지금은 얼마나 아깝게 틀렸는지까지 재는 잣대로 바꿨고, 성적 차이가 우연이라고 볼 만한 후보들 사이에서는
-          더 겸손한 쪽, 그러니까 지난 기록을 덜 믿는 쪽을 고르게 했다.</p>
-          <p><strong>튀는 값을 잘라 낸다.</strong> 재료 하나가 평소보다 터무니없이 크게 나오는 날이 있다.
-          그대로 두면 그 하루가 답 전체를 끌고 간다. 그래서 재료를 평균과 견준 뒤, 정해진 선 밖으로 나가면 선까지만 인정한다.
-          연습할 때와 실제로 맞힐 때 똑같은 선을 쓴다.</p>
-          <p><strong>비트코인 흐름을 재료로 넣었다.</strong> 비트코인이 아닌 코인은 대체로 비트코인이 움직이고 나서 따라 움직인다.
-          그래서 이더리움, 솔라나, 에이다를 볼 때는 같은 시각까지 비트코인이 어떻게 움직였는지도 재료로 넣는다.
-          이미 끝난 시간의 값만 쓰니까 미래를 훔쳐보는 것이 아니다. 비트코인 자신에게는 이 재료를 넣지 않는다. 자기가 기준이기 때문이다.</p>
-          <p><strong>안 넣기로 한 것도 있다.</strong> 요즘 기록에 더 무게를 주는 방법, 기록을 더 멀리까지 끌어오는 방법도 생각했지만 뺐다.
-          둘 다 새로 정해야 할 손잡이가 하나씩 늘어난다. 손잡이가 늘면 그만큼 우연히 잘 맞는 자리를 골라 버릴 위험도 같이 는다.
-          지금처럼 신호가 약한 판에서는 그 위험이 얻는 것보다 크다.</p>
-          <p><strong>솔직하게 말하면.</strong> 이 네 가지는 모두 답을 덜 흔들리게 만드는 손질이지, 없던 정보를 만들어 내는 것이 아니다.
-          비트코인 흐름만 새 정보이고 나머지는 실수를 줄이는 쪽이다. 만들어 놓고 가짜 데이터로 여러 번 돌려 보니
-          기록이 적을수록 이득이 컸고, 기록이 넉넉하면 차이가 크지 않았다. 한 시간 뒤를 맞히는 일이 어렵다는 사실 자체는 그대로다.</p>
-        </div>
-      </details>
-
-      <details>
-        <summary>적중률과 수익의 차이</summary>
-        <div class="body">
-          <p>실제로 사고팔면 수수료를 내야 하고, 원하는 값에 딱 맞춰 사지 못해서 생기는 손해도 있다.
-          한 번 사고파는 데 대략 0.08퍼센트가 든다. 한 시간 동안 가격이 움직이는 폭이 보통 0.3퍼센트쯤이니,
-          이 비용까지 이기려면 맞힌 비율이 대략 56퍼센트는 되어야 한다. 52퍼센트로는 어림도 없다.</p>
-          <p><strong>일부러 안 넣은 재료도 있다.</strong> 사람들이 얼마나 걸어 놓았는지 보여주는 자료가 도움이 될 것 같았지만,
-          공개된 기록이 30일치뿐이었다. 한 시간마다 세어도 500개밖에 안 되는데, 재료 80가지를 제대로 시험하기에는 너무 적다.
-          제대로 시험할 수 없는 재료는 아예 넣지 않는 편이 낫다.</p>
+          <p>목표: 다음 1시간봉 로그 수익률. 가격 = 현재가 × e<sup>(2p−1) × 폭 × 24시간 변동성</sup>.</p>
+          <p>모델: 선형, 부스팅, 신경망 3갈래를 확률 단계에서 가중평균. 확률 보정은 홀드아웃 구간 사용.</p>
+          <p>검증: 시각 기준 65% 지점 이전에서 구성 선택, 이후 구간 워크포워드로만 채점. 구성은 24시간 재사용, 재탐색 단추로 갱신.</p>
+          <p>오차 폭: 검증 구간 표준화 오차 × 현재 24시간 변동성.</p>
         </div>
       </details>
     </section>
-
   </main>
-
-  <p class="foot-note">돈을 넣으라고 만든 것이 아니다. 한 시간 뒤를 어디까지 맞힐 수 있는지 재보는 장치다.</p>
 </div>
 
 <div class="modal" id="modal" hidden>
@@ -631,7 +530,7 @@
   </div>
 </div>
 
-<script>
+<script id="core">
 "use strict";
 
 /* ================= 설정 ================= */
@@ -692,36 +591,6 @@ const yieldUI=(()=>{
   }catch(e){ return ()=>new Promise(r=>setTimeout(r,0)); }
 })();
 
-/* ================= 저장소 =================
-   1순위 window.storage (채팅 안 미리보기)
-   2순위 localStorage    (파일을 직접 열었을 때)
-   3순위 메모리          (둘 다 막힌 경우, 새로고침하면 사라짐)      */
-const mem=new Map();
-let STORE_KIND="이 화면에만";
-const LS=(()=>{
-  try{
-    const k="__t"+Date.now();
-    window.localStorage.setItem(k,"1");
-    window.localStorage.removeItem(k);
-    return window.localStorage;
-  }catch(e){ return null; }
-})();
-if(LS)STORE_KIND="브라우저에 저장";
-if(window.storage)STORE_KIND="앱에 저장";
-
-const store={
-  async get(k){
-    if(window.storage){try{const r=await window.storage.get(k);if(r)return r.value;}catch(e){}}
-    if(LS){try{const v=LS.getItem(k);if(v!==null)return v;}catch(e){}}
-    return mem.get(k)??null;
-  },
-  async set(k,v){
-    mem.set(k,v);
-    if(LS){try{LS.setItem(k,v);}catch(e){}}
-    if(window.storage){try{await window.storage.set(k,v);}catch(e){}}
-  }
-};
-
 /* ================= 데이터 ================= */
 async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error("응답 "+r.status);return r.json();}
 async function fetchKlinePages(host,path,sym){
@@ -757,7 +626,10 @@ async function fetchSpot(sym){
     try{
       const rows=await fetchKlinePages(h,"/api/v3/klines",sym);
       if(rows.length<MIN_BARS)throw new Error("기록 수가 모자란다");
-      const now=Date.now(),seen=new Set(),out=[];
+      /* 미완성 봉 판정은 거래소 시계로 한다. 로컬 시계가 앞서 있으면 형성 중인 봉이 섞인다. */
+      let now=Date.now();
+      try{const t0=Date.now(),st=await getJSON(h+"/api/v3/time");now=st.serverTime+(Date.now()-t0)/2;}catch(e){}
+      const seen=new Set(),out=[];
       for(const k of rows){
         if(seen.has(k[0]))continue; seen.add(k[0]);
         if(k[6]>=now)continue;
@@ -1257,7 +1129,7 @@ async function fitGBM(X,y,w,lo,hi,opt){
   const logit=opt.obj==="logistic";
   const F0=logit?Math.log(Math.min(0.99,Math.max(0.01,(mean+1)/2))/(1-Math.min(0.99,Math.max(0.01,(mean+1)/2)))):mean;
 
-  const cut=Math.floor(n*0.82), useES=(n-cut)>=150, trN=useES?cut:n;
+  const cut=Math.floor(n*0.82), useES=!opt.noES&&(n-cut)>=150, trN=useES?cut:n;
   const Fs=new Float64Array(n).fill(F0);
   const g=new Float64Array(n),h=new Float64Array(n);
   const hg=new Float64Array(p*nb),hh=new Float64Array(p*nb),hc=new Int32Array(p*nb);
@@ -1304,7 +1176,7 @@ async function fitGBM(X,y,w,lo,hi,opt){
     if((t+1)%20===0)await yieldUI();
   }
   const keep=useES&&bestT>0?Math.max(bestT,Math.min(opt.minTrees,trees.length)):trees.length;
-  return {edges,F0,trees:trees.slice(0,keep),p};
+  return {edges,F0,trees:trees.slice(0,keep),p,hold:useES?lo+cut:-1};
 }
 function gbmScore(m,row){
   const b=binRow(m.edges,row);
@@ -1336,7 +1208,7 @@ async function fitMLP(X,y,w,lo,hi,mu,sd,opt){
   const q0=Math.min(0.99,Math.max(0.01,(mean+1)/2));
   let b2=logit?Math.log(q0/(1-q0)):mean;
 
-  const cut=Math.floor(n*0.82), useES=(n-cut)>=150, trN=useES?cut:n;
+  const cut=Math.floor(n*0.82), useES=!opt.noES&&(n-cut)>=150, trN=useES?cut:n;
   const rand=rngOf(opt.seed||11);
   const W1=new Float64Array(H*p),b1=new Float64Array(H),W2=new Float64Array(H);
   const s1=Math.sqrt(1/Math.max(1,p));
@@ -1372,7 +1244,7 @@ async function fitMLP(X,y,w,lo,hi,mu,sd,opt){
     }
     return s/(z+EPS);
   };
-  let best=Infinity,bad=0;
+  let best=Infinity,bad=0,bestEp=opt.epochs;
   let bW1=W1.slice(),bb1=b1.slice(),bW2=W2.slice(),bb2=b2;
   for(let ep=0;ep<opt.epochs;ep++){
     for(let i=trN-1;i>0;i--){const j=(rand()*(i+1))|0;const t=idx[i];idx[i]=idx[j];idx[j]=t;}
@@ -1412,12 +1284,12 @@ async function fitMLP(X,y,w,lo,hi,mu,sd,opt){
     }
     if(useES){
       const L=vloss();
-      if(L<best-1e-7){best=L;bad=0;bW1=W1.slice();bb1=b1.slice();bW2=W2.slice();bb2=b2;}
+      if(L<best-1e-7){best=L;bad=0;bestEp=ep+1;bW1=W1.slice();bb1=b1.slice();bW2=W2.slice();bb2=b2;}
       else if(ep+1>=opt.minEpochs&&++bad>=opt.patience)break;
     }else{bW1=W1.slice();bb1=b1.slice();bW2=W2.slice();bb2=b2;}
     if((ep+1)%5===0)await yieldUI();
   }
-  return {W1:bW1,b1:bb1,W2:bW2,b2:bb2,H,p,mu,sd};
+  return {W1:bW1,b1:bb1,W2:bW2,b2:bb2,H,p,mu,sd,bestEp,hold:useES?lo+cut:-1};
 }
 function mlpRaw(m,z){
   let s=m.b2;
@@ -1476,9 +1348,8 @@ async function fitMember(fam,X,yMag,ySign,yRaw,wD,wM,lo,hi,dirOnly){
   let mBar=0,swm=0;
   for(let i=lo;i<hi;i++){mBar+=wM[i]*yMag[i];swm+=wM[i];}
   mBar/=swm;
-  let m;
+  let m, hold=-1, holdDir=null;   /* 홀드아웃 시작 위치와 홀드아웃 모델의 방향 점수 */
   if(fam==="ridge"){
-    /* 선형은 두 목표가 같은 그램 행렬을 나눠 쓴다. 그래서 가중치도 최근성 하나로 맞춘다. */
     let s1=0;
     for(let i=lo;i<hi;i++)s1+=wM[i]*ySign[i];
     const ymu=[mBar,s1/swm];
@@ -1498,6 +1369,8 @@ async function fitMember(fam,X,yMag,ySign,yRaw,wD,wM,lo,hi,dirOnly){
       stD.push({a,m:m2,se:Math.sqrt(Math.max(u2/nv-m2*m2,0)/nv)});
     }
     const aM=pickAlpha(stM), aD=pickAlpha(stD);
+    const wdH=solveRidge(gi.G,gi.C[1],aD*(cut-lo));
+    hold=cut; holdDir=row=>scoreOf(wdH,mu,sd,ymu[1],row);
     const gf=gramMulti(X,[yMag,ySign],lo,hi,mu,sd,ymu,wM);
     const wMag=solveRidge(gf.G,gf.C[0],aM*n), wDir=solveRidge(gf.G,gf.C[1],aD*n);
     m={fam,mu,sd,p,floor:0.1*mBar,aD:String(aD),aM:String(aM),
@@ -1506,37 +1379,61 @@ async function fitMember(fam,X,yMag,ySign,yRaw,wD,wM,lo,hi,dirOnly){
        attrDir:row=>{const z=zClip(row,mu,sd,new Float64Array(p)),o=new Float64Array(p);for(let j=0;j<p;j++)o[j]=wDir[j]*z[j];return o;},
        attrMag:row=>{const z=zClip(row,mu,sd,new Float64Array(p)),o=new Float64Array(p);for(let j=0;j<p;j++)o[j]=wMag[j]*z[j];return o;}};
   }else if(fam==="gbm"){
-    const gd=await fitGBM(X,ySign,wD,lo,hi,GBM_DIR);
-    const gm=dirOnly?null:await fitGBM(X,yMag,wM,lo,hi,GBM_MAG);
+    /* 조기종료로 나무 수를 정한 뒤, 그 수로 전체 구간을 다시 학습한다 */
+    const refit=async(y,w,opt)=>{
+      const g1=await fitGBM(X,y,w,lo,hi,opt);
+      if(g1.hold<0)return {g:g1,g1};
+      const g=await fitGBM(X,y,w,lo,hi,Object.assign({},opt,{trees:g1.trees.length,noES:true}));
+      return {g,g1};
+    };
+    const D=await refit(ySign,wD,GBM_DIR);
+    const gd=D.g;
+    if(D.g1.hold>=0){hold=D.g1.hold;holdDir=row=>gbmScore(D.g1,row);}
+    const gm=dirOnly?null:(await refit(yMag,wM,GBM_MAG)).g;
     m={fam,mu,sd,p,floor:0.1*mBar,aD:"나무 "+gd.trees.length,aM:gm?("나무 "+gm.trees.length):"생략",
        rawDir:row=>gbmScore(gd,row), rawMag:row=>gm?gbmScore(gm,row):mBar,
        attrDir:row=>gbmAttr(gd,row), attrMag:row=>gm?gbmAttr(gm,row):zeroAttr()};
   }else{
-    const nd=[],nm=[];
-    for(let s=0;s<MLP_SEEDS;s++)
-      nd.push(await fitMLP(X,ySign,wD,lo,hi,mu,sd,Object.assign({},MLP_DIR,{seed:17+s*131})));
+    const refit=async(y,w,opt)=>{
+      const k1=await fitMLP(X,y,w,lo,hi,mu,sd,opt);
+      if(k1.hold<0)return {k:k1,k1};
+      const k=await fitMLP(X,y,w,lo,hi,mu,sd,Object.assign({},opt,{epochs:Math.max(1,k1.bestEp),noES:true}));
+      return {k,k1};
+    };
+    const nd=[],nd1=[],nm=[];
+    for(let s=0;s<MLP_SEEDS;s++){
+      const r=await refit(ySign,wD,Object.assign({},MLP_DIR,{seed:17+s*131}));
+      nd.push(r.k); nd1.push(r.k1);
+    }
     if(!dirOnly)for(let s=0;s<MLP_SEEDS_MAG;s++)
-      nm.push(await fitMLP(X,yMag,wM,lo,hi,mu,sd,Object.assign({},MLP_MAG,{seed:29+s*197})));
-    /* 방향은 확률 단계에서 평균 내고 다시 로그 오즈로 되돌린다. 점수끼리 더하면 눈금이 어긋난다. */
-    const dirAvg=row=>{
+      nm.push((await refit(yMag,wM,Object.assign({},MLP_MAG,{seed:29+s*197}))).k);
+    /* 방향은 확률 단계에서 평균 내고 로그 오즈로 되돌린다 */
+    const avgOf=nets=>row=>{
       const z=zClip(row,mu,sd,new Float64Array(p));
-      let q=0;for(const k of nd)q+=1/(1+Math.exp(-mlpRaw(k,z)));
-      q=Math.min(1-1e-9,Math.max(1e-9,q/nd.length));
+      let q=0;for(const k of nets)q+=1/(1+Math.exp(-mlpRaw(k,z)));
+      q=Math.min(1-1e-9,Math.max(1e-9,q/nets.length));
       return Math.log(q/(1-q));
     };
+    if(nd1[0].hold>=0){hold=nd1[0].hold;holdDir=avgOf(nd1);}
     m={fam,mu,sd,p,floor:0.1*mBar,aD:"마디 "+MLP_DIR.hidden+"×"+MLP_SEEDS,
        aM:nm.length?("마디 "+MLP_MAG.hidden):"생략",
-       rawDir:dirAvg,
+       rawDir:avgOf(nd),
        rawMag:row=>{if(!nm.length)return mBar;let q=0;for(const k of nm)q+=mlpScore(k,row);return q/nm.length;},
        attrDir:row=>{const o=new Float64Array(p);for(const k of nd){const t=mlpAttr(k,row);for(let j=0;j<p;j++)o[j]+=t[j]/nd.length;}return o;},
        attrMag:row=>{if(!nm.length)return zeroAttr();const o=new Float64Array(p);for(const k of nm){const t=mlpAttr(k,row);for(let j=0;j<p;j++)o[j]+=t[j]/nm.length;}return o;}};
   }
-  /* 학습 구간 안에서만 확률 보정을 맞춘다. 미래 정보는 들어가지 않는다. */
+  /* 확률 보정은 학습에 쓰지 않은 홀드아웃 점수로 맞춘다. 홀드아웃이 없으면 학습 구간으로 대신한다. */
   const s=[],u=[],ww=[];
-  for(let i=lo;i<hi;i++){s.push(m.rawDir(X[i]));u.push(yRaw[i]>0);ww.push(wD[i]);}
+  if(hold>=0&&hi-hold>=100){
+    for(let i=hold;i<hi;i++){s.push(holdDir(X[i]));u.push(yRaw[i]>0);ww.push(wD[i]);}
+    m.calSrc="홀드아웃 "+(hi-hold);
+  }else{
+    for(let i=lo;i<hi;i++){s.push(m.rawDir(X[i]));u.push(yRaw[i]>0);ww.push(wD[i]);}
+    m.calSrc="학습 구간";
+  }
   m.cal=fitPlatt(s,u,ww);
   m.trP=new Array(hi).fill(0.5);
-  for(let i=lo;i<hi;i++)m.trP[i]=platt(m.cal,s[i-lo]);
+  for(let i=lo;i<hi;i++)m.trP[i]=platt(m.cal,m.rawDir(X[i]));
   m.tag=FAM_TAG[fam];
   m.dir={alpha:m.aD}; m.mag={alpha:m.aM,floor:m.floor};
   await yieldUI();
@@ -1565,7 +1462,7 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
   const yMag=yRaw.map((v,i)=>Math.abs(v)/(vol[i]+EPS));
   const ySign=yRaw.map(v=>v>0?1:-1);
 
-  const yt=[],pr=[],ds=[],cl=[],per=fams.map(()=>[]);
+  const yt=[],pr=[],ds=[],cl=[],vs=[],per=fams.map(()=>[]);
   const cover=COVER.map(()=>[]);
   for(let k=0;k<folds;k++){
     if(onStep){onStep(k+1,folds);await yieldUI();}
@@ -1581,10 +1478,15 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
       중립이 아니기 때문이다. 학습 구간에서 보정한 상승 확률이 0.5가 되는
       지점을 기준선으로 쓴다. 신호 세기도 가격도 모두 이 확률 하나에서 나온다.
     */
-    const trConf=new Array(trEnd).fill(0);
-    for(let j=0;j<K;j++)for(let i=0;i<trEnd;i++)trConf[i]+=W[j]*ms[j].trP[i];
-    for(let i=0;i<trEnd;i++)trConf[i]=Math.abs(trConf[i]-0.5);
-    const thr=COVER.map(c=>c>=1?-1:quantile(trConf,1-c));
+    /* 신호 세기 경계는 앞선 폴드들의 표본외 분포에서 뽑는다. 첫 폴드만 학습 구간 분포를 쓴다. */
+    let ref;
+    if(ds.length>=100)ref=ds.map(Math.abs);
+    else{
+      ref=new Array(trEnd).fill(0);
+      for(let j=0;j<K;j++)for(let i=0;i<trEnd;i++)ref[i]+=W[j]*ms[j].trP[i];
+      for(let i=0;i<trEnd;i++)ref[i]=Math.abs(ref[i]-0.5);
+    }
+    const thr=COVER.map(c=>c>=1?-1:quantile(ref,1-c));
 
     for(let i=trEnd;i<teEnd;i++){
       let p=0,mg=0;
@@ -1594,7 +1496,7 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
         p+=W[j]*pj; mg+=W[j]*predMag(ms[j],X[i]);
       }
       const cf=p-0.5;
-      yt.push(yRaw[i]); pr.push((2*p-1)*mg*vol[i]); ds.push(cf); cl.push(close[i]);
+      yt.push(yRaw[i]); pr.push((2*p-1)*mg*vol[i]); ds.push(cf); cl.push(close[i]); vs.push(vol[i]);
       const abs=Math.abs(cf);
       for(let c=0;c<COVER.length;c++)if(abs>=thr[c])cover[c].push({s:cf,y:yRaw[i]});
     }
@@ -1612,6 +1514,12 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
     const A=yt[i]-mt,B=pr[i]-mp; cv+=A*B;vt+=A*A;vp+=B*B;
   }
   const rmse=Math.sqrt(se/N),rmse0=Math.sqrt(se0/N);
+  /* 오차를 그 시점 24시간 변동성으로 나눈 표준화 오차. 실시간 구간 폭은 이것에 현재 변동성을 곱해 낸다. */
+  let sn=0;
+  for(let i=0;i<N;i++){const e=(yt[i]-pr[i])/(vs[i]+EPS);sn+=e*e;}
+  const sigmaN=Math.sqrt(sn/N);
+  let c1=0,c2=0;
+  for(let i=0;i<N;i++){const e=Math.abs((yt[i]-pr[i])/(vs[i]+EPS));if(e<=sigmaN)c1++;if(e<=2*sigmaN)c2++;}
 
   /*
     갈래를 고를 때 쓰는 점수. 적중률 차이는 맞았다 틀렸다만 세서 많이 흔들린다.
@@ -1647,11 +1555,262 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
           hit:tiers[0].hit, upBase:Math.max(upCnt,N-upCnt)/N*100, edge:tiers[0].edge,
           upShare:upCnt/N*100,
           ic:cv/(Math.sqrt(vt*vp)+EPS), pmae:pmae/N, nmae:nmae/N, sigma:rmse,
-          tiers, cal:fitPlatt(ds,yt.map(v=>v>0)),
+          sigmaN, cover1:c1/N*100, cover2:c2/N*100,
+          tiers,
           absQ:{q50:quantile(ds.map(Math.abs),0.5),q80:quantile(ds.map(Math.abs),0.8),q90:quantile(ds.map(Math.abs),0.9)},
-          absList:ds.map(v=>Math.abs(v)), p0,
-          liveCal:null};
+          absList:ds.map(v=>Math.abs(v)), p0};
 }
+
+
+/* 설계행렬에 넣은 순서 그대로 이름을 만든다. buildDesign 의 push 순서와 짝을 맞춘다. */
+function featNames(cfg,useExt,useMkt,anch){
+  const A=anch||"비트코인";
+  const base=["수익률","거래량 변화","체결 수 변화","고저 폭","몸통","매수 비중",
+              "고저 변동성","체결대금 매수 쏠림","평균가 대비 종가"];
+  const out=[];
+  for(let L=0;L<cfg.lags;L++)for(const s of base)out.push(s+(L?" "+L+"시간 전":""));
+  for(const w of cfg.wins)
+    out.push("변동성 "+w+"시간","누적 수익률 "+w+"시간","거래량 표준화 "+w+"시간","매수 쏠림 누적 "+w+"시간");
+  out.push("상승 봉 비율 6시간","상승 봉 비율 24시간","24시간 내 위치","6시간 내 위치","72시간 내 위치",
+           "같은 방향 연속","표준화 수익률","되돌림",
+           "표준화 모멘텀 3시간","표준화 모멘텀 6시간","표준화 모멘텀 24시간",
+           "단기 대 장기 변동성","봉 변동성 대 평소","체결대금 대비 움직임","매수 쏠림 누적 24시간");
+  out.push("하루 중 시각 사인","하루 중 시각 코사인","요일 사인","요일 코사인");
+  if(useExt){
+    const e=["베이시스 변화","선물 거래량비 변화","선물 매수 쏠림 변화"];
+    for(let L=0;L<EXT_LAGS;L++)for(const s of e)out.push(s+(L?" "+L+"시간 전":""));
+    out.push("베이시스","베이시스 표준화 24시간","베이시스 표준화 72시간","선물 거래량비","선물 매수 쏠림",
+             "펀딩비","펀딩비 변화","펀딩비 누적","펀딩 정산까지 사인","펀딩 정산까지 코사인");
+  }
+  if(useMkt){
+    for(let L=0;L<EXT_LAGS;L++)out.push(A+" 수익률"+(L?" "+L+"시간 전":""));
+    out.push(A+" 대비 초과 수익",A+" 대비 초과 수익 직전",A+" 변동성 24시간",
+             A+" 모멘텀 24시간",A+" 표준화 수익률",A+" 매수 쏠림",
+             A+" 단기 대 장기 변동성","베타 조정 초과 수익 24시간",A+" 상관 72시간");
+  }
+  return out;
+}
+/* 지표 하나가 점수에 얹은 몫. 갈래마다 셈법이 다르지만 뜻은 같다.
+   선형은 가중치 곱하기 표준화 값, 부스팅은 나무를 내려가며 값이 변한 몫,
+   신경망은 원점에서 지금 자리까지 기울기를 쌓은 몫이다.
+   선형과 부스팅은 몫을 다 더하면 그 갈래의 점수와 정확히 같다.
+   신경망은 시드 여러 개를 확률 단계에서 평균 내므로 어림값이다. 크기 비교용으로만 본다.
+   갈래마다 점수 눈금이 다르므로 보정 기울기를 곱해 로그 오즈로 맞춘 뒤 평균 낸다. */
+function contribs(m,row,which,names){
+  const at=(which==="dir"?m.attrDir(row):m.attrMag(row));
+  const sc=(which==="dir"&&m.cal&&isFinite(m.cal.a))?m.cal.a:1;
+  const out=[];
+  for(let j=0;j<row.length;j++){
+    const t=(row[j]-m.mu[j])/m.sd[j], z=t>WZ?WZ:(t<-WZ?-WZ:t);
+    const c=at[j]*sc;
+    out.push({name:names[j]||("이름 없는 지표 "+(j+1)),z,w:(z?c/z:0),c,clipped:Math.abs(t)>WZ});
+  }
+  return out;
+}
+function aggContrib(lists){
+  const m=new Map();
+  for(const arr of lists)for(const it of arr){
+    const p=m.get(it.name)||{name:it.name,c:0,z:0,n:0};
+    p.c+=it.c/lists.length; p.z+=it.z/lists.length; p.n++;
+    m.set(it.name,p);
+  }
+  return [...m.values()].sort((a,b)=>Math.abs(b.c)-Math.abs(a.c));
+}
+
+
+function flat(d){
+  const X=[],y=[],vol=[],cl=[],t=[];
+  d.meta.forEach((m,k)=>{if(isFinite(m.y)){X.push(d.rows[k]);y.push(m.y);vol.push(m.vol);cl.push(m.close);t.push(m.t);}});
+  return {X,y,vol,cl,t};
+}
+/* 지금 예측에 쓸 줄. 설계행렬이 가진 가장 최근 봉이다. 세 갈래가 같은 줄을 본다. */
+function liveRow(d,K){
+  let bi=-1,bk=-1;
+  d.meta.forEach((m,k)=>{if(m.i>bi){bi=m.i;bk=k;}});
+  if(bk<0)throw new Error("예측에 쓸 줄을 찾지 못했다");
+  const row=d.rows[bk];
+  return {i:bi,rows:new Array(K).fill(row),vol:d.meta[bk].vol};
+}
+
+/* 구성 캐시 유효 시간. 이 안에서는 재료 묶음 탐색, 갈래 무게, 검증을 다시 하지 않고 최종 학습만 한다. */
+const CACHE_MS=24*3600*1000;
+function cacheOk(c,hasExt,hasMkt){
+  if(!c||!isFinite(c.at)||Date.now()-c.at>CACHE_MS)return false;
+  if(c.hasMkt!==hasMkt)return false;
+  if(c.useExt&&!hasExt)return false;
+  return CFGS[c.cfgIdx]&&Array.isArray(c.W)&&c.W.length===FAMS.length&&c.val;
+}
+/*
+  코인 하나를 끝까지 계산하고 화면에 필요한 값만 담아 돌려준다.
+  돌려주는 값에는 함수가 없어서 워커와 메인 스레드 사이를 그대로 오갈 수 있다.
+*/
+async function compute(sym,injected,st,cache,force){
+  st=st||function(){};
+  let bars,host;
+  if(injected){bars=injected;host="직접 입력";}
+  else{st("시세 수신 중",-1);const r=await fetchSpot(sym);bars=r.bars;host=r.host;}
+  let ext={matched:0,funding:0};
+  let mkt={matched:0,self:false};
+  if(!injected){
+    st("선물 데이터 수신 중",-1);
+    try{ext=await fetchDerivatives(bars,sym);}catch(e){ext={matched:0,funding:0,err:e.message};}
+    st("맞은편 코인 데이터 수신 중",-1);
+    try{mkt=await fetchMarket(bars,host,sym);}catch(e){mkt={matched:0,self:false,err:e.message};}
+  }
+  st("지표 생성 중 · 기록 "+bars.length+"개",0.08);
+  await yieldUI();
+  const hasExt=ext.matched>MIN_BARS;
+  const hasMkt=mkt.matched>MIN_BARS;
+
+  let best,W,val,candEdges,cfgIdx,useExt,reused=false;
+  if(!force&&!injected&&cacheOk(cache,hasExt,hasMkt)){
+    cfgIdx=cache.cfgIdx; useExt=cache.useExt;
+    const d=buildDesign(bars,useExt,CFGS[cfgIdx],hasMkt);
+    if(d.meta.length>MIN_BARS){
+      best={cfg:CFGS[cfgIdx],useExt,d};
+      W=cache.W.slice(); val=cache.val; candEdges=cache.candEdges||[]; reused=true;
+    }
+  }
+  if(!reused){
+    /* 재료 묶음 후보. 분할은 인덱스가 아니라 시각으로 맞춘다. 후보마다 결측 행이 달라서다. */
+    const cand=[];
+    CFGS.forEach((cfg,ci)=>{
+      const d=buildDesign(bars,false,cfg,hasMkt);
+      if(d.meta.length>MIN_BARS)cand.push({ci,cfg,useExt:false,d});
+      if(hasExt){
+        const de=buildDesign(bars,true,cfg,hasMkt);
+        if(de.meta.length>MIN_BARS)cand.push({ci,cfg,useExt:true,d:de});
+      }
+    });
+    if(!cand.length||flat(cand[0].d).X.length<300)throw new Error("연습에 쓸 기록이 모자란다");
+    const F0=flat(cand[0].d);
+    const tSplit=F0.t[Math.floor(F0.t.length*0.65)];
+    const cutOf=F=>{const k=F.t.findIndex(x=>x>=tSplit);return k<0?F.t.length:k;};
+    for(let k=0;k<cand.length;k++){
+      const c=cand[k];
+      st("방법 탐색 "+(k+1)+"/"+cand.length+" · "+c.cfg.tag+(c.useExt?" + 선물":""),0.1+0.45*(k/cand.length));
+      await yieldUI();
+      const F=flat(c.d), cut=cutOf(F);
+      try{
+        const r=await walkForward(F.X.slice(0,cut),F.y.slice(0,cut),F.vol.slice(0,cut),F.cl.slice(0,cut),
+                  ["ridge"],null,null,{folds:3,minTrain:Math.floor(cut*0.5)});
+        c.sel=r.skill; c.selEdge=r.edge;
+      }catch(e){c.sel=NaN;c.selEdge=NaN;}
+    }
+    const ranked=cand.filter(c=>isFinite(c.sel)).sort((a,b)=>b.sel-a.sel);
+    best=ranked.length?ranked[0]:cand[0];
+    cfgIdx=best.ci; useExt=best.useExt;
+    candEdges=cand.map(c=>c.selEdge);
+    const F=flat(best.d), cut2=cutOf(F);
+    /* 갈래 무게. 절반은 똑같이 나누고 절반만 앞 구간 성적으로 가른다. */
+    st("갈래 시험",0.55);
+    const fw=await walkForward(F.X.slice(0,cut2),F.y.slice(0,cut2),F.vol.slice(0,cut2),F.cl.slice(0,cut2),
+              FAMS,null,(k,n)=>{st("갈래 시험 "+k+"/"+n,0.55+0.12*(k/n));},
+              {folds:3,minTrain:Math.floor(cut2*0.55),dirOnly:true});
+    const sk=fw.famSkill.map(x=>Math.max(0,x)), ssk=sk.reduce((a,b)=>a+b,0);
+    W=sk.map(x=>ssk>0?(0.5/FAMS.length+0.5*x/ssk):1/FAMS.length);
+    {let z=0;for(const x of W)z+=x;for(let k=0;k<W.length;k++)W[k]/=z;}
+    /* 검증은 선택에 쓰지 않은 분할 시각 이후 구간에서만 */
+    st("검증 중",0.68);
+    val=await walkForward(F.X,F.y,F.vol,F.cl,FAMS,W,
+              (k,n)=>{st("검증 "+k+"/"+n,0.68+0.22*(k/n));},
+              {folds:4,minTrain:cut2});
+  }
+  const cfgTag=best.cfg.tag+(best.useExt?"+선물":"");
+  const ensTag=cfgTag+" · "+FAMS.map(f=>FAM_TAG[f]).join("+");
+  const F=flat(best.d), nAll=F.X.length;
+
+  st("최종 학습 중"+(reused?" · 저장된 구성 사용":""),reused?0.3:0.92);
+  const yM=F.y.map((v,i)=>Math.abs(v)/(F.vol[i]+EPS)), yS=F.y.map(v=>v>0?1:-1);
+  const wDir=sampleW(0,nAll,F.y,F.vol,HALF_LIFE,true), wMag=sampleW(0,nAll,F.y,F.vol,HALF_LIFE,false);
+  const models=[];
+  for(let k=0;k<FAMS.length;k++){
+    st("최종 학습 "+(k+1)+"/"+FAMS.length,reused?0.3+0.6*(k/FAMS.length):0.92+0.06*(k/FAMS.length));
+    models.push(await fitMember(FAMS[k],F.X,yM,yS,F.y,wDir,wMag,0,nAll));
+  }
+  const LR=liveRow(best.d,models.length);
+  const liveVol=LR.vol, liveBar=bars[LR.i];
+
+  /* 방향 확률, 폭, 곱으로 만든 가격. 검증 성적과 같은 눈금(1단계 보정 확률)을 그대로 쓴다. */
+  let pIn=0,magN=0;
+  for(let k=0;k<models.length;k++){
+    pIn+=W[k]*probUp(models[k],LR.rows[k]);
+    magN+=W[k]*predMag(models[k],LR.rows[k]);
+  }
+  const prob=pIn*100, conf=pIn-0.5;
+  const yhat=2*conf*magN*liveVol;
+  const price=liveBar.c*Math.exp(yhat);
+  const targetMs=liveBar.t+BAR_MS;          /* 예측 대상 봉의 시작 시각. 이 봉의 종가가 정답이다 */
+  const sigmaLive=val.sigmaN*liveVol;
+  const pred={ret:yhat,price,base:liveBar.c,targetMs,prob};
+  const a=Math.abs(conf);
+  const lvlOf=x=>x>=val.absQ.q90?"매우 강":(x>=val.absQ.q80?"강":(x>=val.absQ.q50?"보통":"약"));
+  const tierOf=x=>x>=val.absQ.q90?COVER_NAME[3]:(x>=val.absQ.q80?COVER_NAME[2]:(x>=val.absQ.q50?COVER_NAME[1]:COVER_NAME[0]));
+  const lvl=lvlOf(a);
+  const note={"매우 강":"검증 구간 상위 10% 세기.","강":"검증 구간 상위 20% 세기.","보통":"중간 세기.","약":"약한 신호. 참고만."}[lvl];
+
+  /* 세부 연산 팝업에 쓸 중간값 */
+  const anchName=ANCHOR_NAME(sym);
+  const md=[],dirL=[],magL=[];
+  let nameOk=true,sSum=0;
+  for(let k=0;k<models.length;k++){
+    const m=models[k],row=LR.rows[k];
+    const nm=featNames(best.cfg,best.useExt,hasMkt,anchName);
+    if(nm.length!==row.length)nameOk=false;
+    const sD=predDir(m,row), sMagRaw=predMagRaw(m,row);
+    sSum+=W[k]*sD;
+    md.push({tag:m.tag,p:row.length,sDir:sD,pK:platt(m.cal,sD),cal:m.cal,calSrc:m.calSrc,
+             alphaD:m.dir.alpha+" · 무게 "+W[k].toFixed(2),alphaM:m.mag.alpha,
+             sMagRaw,floor:m.mag.floor,sMag:Math.max(sMagRaw,m.mag.floor)});
+    dirL.push(contribs(m,row,"dir",nm));
+    magL.push(contribs(m,row,"mag",nm));
+  }
+  const diag={md,dirAgg:aggContrib(dirL),magAgg:aggContrib(magL),nameOk,sDirMean:sSum,
+              aPP:a*100,tierName:tierOf(a)};
+  const newCache=injected?null:{at:reused?cache.at:Date.now(),cfgIdx,useExt,hasMkt,W,val,candEdges};
+  return {
+    sym,injected:!!injected,reused,host,ext,mkt,hasExt,hasMkt,
+    bars:bars.map(b=>({t:b.t,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v})),
+    nBars:bars.length,
+    candEdges,nCand:candEdges.length,ensTag,cfgTag,p:best.d.p,W,anchName,
+    val,liveVol,liveBar:{t:liveBar.t,c:liveBar.c},pIn,prob,conf,magN,yhat,price,targetMs,sigmaLive,pred,lvl,note,
+    diag,cache:newCache,log:null
+  };
+}
+
+</script>
+<script>
+"use strict";
+/* ================= 저장소 =================
+   1순위 window.storage (채팅 안 미리보기)
+   2순위 localStorage    (파일을 직접 열었을 때)
+   3순위 메모리          (둘 다 막힌 경우, 새로고침하면 사라짐)      */
+const mem=new Map();
+let STORE_KIND="이 화면에만";
+const LS=(()=>{
+  try{
+    const k="__t"+Date.now();
+    window.localStorage.setItem(k,"1");
+    window.localStorage.removeItem(k);
+    return window.localStorage;
+  }catch(e){ return null; }
+})();
+if(LS)STORE_KIND="브라우저에 저장";
+if(window.storage)STORE_KIND="앱에 저장";
+
+const store={
+  async get(k){
+    if(window.storage){try{const r=await window.storage.get(k);if(r)return r.value;}catch(e){}}
+    if(LS){try{const v=LS.getItem(k);if(v!==null)return v;}catch(e){}}
+    return mem.get(k)??null;
+  },
+  async set(k,v){
+    mem.set(k,v);
+    if(LS){try{LS.setItem(k,v);}catch(e){}}
+    if(window.storage){try{await window.storage.set(k,v);}catch(e){}}
+  }
+};
+
 
 /* ================= 표시 ================= */
 const REDUCED=!!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -1700,20 +1859,24 @@ function animateNum(el,to,fmt){
 /* 게이지. 가로축은 상승 확률 40에서 60까지다.
    바늘이 지금 확률, 노란 선이 시험 기간의 상승 비율, 점선이 신호 세기 상위 20과 10 경계다. */
 function renderGauge(prob,upShare,q80,q90){
-  const pos=p=>(clamp01((p-40)/20)*100).toFixed(2)+"%";
+  /* 범위는 50 ± max(상위 10% 경계 × 1.5, 2%p) */
+  const half=Math.max(2,Math.ceil(q90*100*1.5*2)/2);
+  const lo=50-half;
+  const pos=p=>(clamp01((p-lo)/(2*half))*100).toFixed(2)+"%";
   const n=$("gNeedle"),f=$("gFill");
   n.style.left=pos(prob);
   n.style.background=prob>=50?"var(--up)":"var(--down)";
   n.style.boxShadow="0 0 12px 2px "+(prob>=50?"rgba(111,184,148,.5)":"rgba(212,113,95,.5)");
-  const lo=Math.min(prob,50),hi=Math.max(prob,50);
-  f.style.left=pos(lo);
-  f.style.width=(clamp01((hi-lo)/20)*100).toFixed(2)+"%";
+  const a=Math.min(prob,50),b=Math.max(prob,50);
+  f.style.left=pos(a);
+  f.style.width=(clamp01((b-a)/(2*half))*100).toFixed(2)+"%";
   f.style.background=prob>=50?"rgba(111,184,148,.16)":"rgba(212,113,95,.16)";
   $("gBase").style.left=pos(upShare);
   $("gQ80a").style.left=pos(50-q80*100); $("gQ80b").style.left=pos(50+q80*100);
   $("gQ90a").style.left=pos(50-q90*100); $("gQ90b").style.left=pos(50+q90*100);
+  const dec=half<5?1:0;
+  $("gScale").innerHTML=[0,0.25,0.5,0.75,1].map(k=>"<span>"+(lo+2*half*k).toFixed(dec)+"</span>").join("");
 }
-
 /* ---------- 차트 ---------- */
 let CH=null,chRAF=null;
 const ease=k=>1-Math.pow(1-k,3);
@@ -1882,7 +2045,7 @@ function renderSummary(busy){
       const col=s.prob>=50?"var(--up)":"var(--down)";
       h+='<div class="srow"><span style="color:'+col+'">'+(s.prob>=50?"상승":"하락")+" "+s.prob.toFixed(1)+'%</span>'+
          '<span style="color:var(--amb)">'+(s.ret>=0?"+":"")+(s.ret*100).toFixed(3)+'%</span></div>';
-      h+='<div class="sage">'+fmtS(s.targetMs)+" 기준 · 신호 "+(s.lvl||"—")+" · "+
+      h+='<div class="sage">'+fmtS(s.targetMs+BAR_MS)+" 목표 · 신호 "+(s.lvl||"—")+" · "+
          (s.targetMs+BAR_MS>=nowTarget?"최신":ageText(s.at))+'</div>';
     }else{
       h+='<div class="srow"><span style="color:var(--dimmer)">예측 없음</span>'+
@@ -1927,61 +2090,6 @@ function renderTiers(tiers){
    계산을 다시 하지 않는다. 예측을 만들 때 지나간 중간값을 그대로 붙잡아 둔 것이다. */
 let DIAG=null;
 
-/* 설계행렬에 넣은 순서 그대로 이름을 만든다. buildDesign 의 push 순서와 짝을 맞춘다. */
-function featNames(cfg,useExt,useMkt,anch){
-  const A=anch||"비트코인";
-  const base=["수익률","거래량 변화","체결 수 변화","고저 폭","몸통","매수 비중",
-              "고저 변동성","체결대금 매수 쏠림","평균가 대비 종가"];
-  const out=[];
-  for(let L=0;L<cfg.lags;L++)for(const s of base)out.push(s+(L?" "+L+"시간 전":""));
-  for(const w of cfg.wins)
-    out.push("변동성 "+w+"시간","누적 수익률 "+w+"시간","거래량 표준화 "+w+"시간","매수 쏠림 누적 "+w+"시간");
-  out.push("상승 봉 비율 6시간","상승 봉 비율 24시간","24시간 내 위치","6시간 내 위치","72시간 내 위치",
-           "같은 방향 연속","표준화 수익률","되돌림",
-           "표준화 모멘텀 3시간","표준화 모멘텀 6시간","표준화 모멘텀 24시간",
-           "단기 대 장기 변동성","봉 변동성 대 평소","체결대금 대비 움직임","매수 쏠림 누적 24시간");
-  out.push("하루 중 시각 사인","하루 중 시각 코사인","요일 사인","요일 코사인");
-  if(useExt){
-    const e=["베이시스 변화","선물 거래량비 변화","선물 매수 쏠림 변화"];
-    for(let L=0;L<EXT_LAGS;L++)for(const s of e)out.push(s+(L?" "+L+"시간 전":""));
-    out.push("베이시스","베이시스 표준화 24시간","베이시스 표준화 72시간","선물 거래량비","선물 매수 쏠림",
-             "펀딩비","펀딩비 변화","펀딩비 누적","펀딩 정산까지 사인","펀딩 정산까지 코사인");
-  }
-  if(useMkt){
-    for(let L=0;L<EXT_LAGS;L++)out.push(A+" 수익률"+(L?" "+L+"시간 전":""));
-    out.push(A+" 대비 초과 수익",A+" 대비 초과 수익 직전",A+" 변동성 24시간",
-             A+" 모멘텀 24시간",A+" 표준화 수익률",A+" 매수 쏠림",
-             A+" 단기 대 장기 변동성","베타 조정 초과 수익 24시간",A+" 상관 72시간");
-  }
-  return out;
-}
-/* 지표 하나가 점수에 얹은 몫. 갈래마다 셈법이 다르지만 뜻은 같다.
-   선형은 가중치 곱하기 표준화 값, 부스팅은 나무를 내려가며 값이 변한 몫,
-   신경망은 원점에서 지금 자리까지 기울기를 쌓은 몫이다.
-   선형과 부스팅은 몫을 다 더하면 그 갈래의 점수와 정확히 같다.
-   신경망은 시드 여러 개를 확률 단계에서 평균 내므로 어림값이다. 크기 비교용으로만 본다.
-   갈래마다 점수 눈금이 다르므로 보정 기울기를 곱해 로그 오즈로 맞춘 뒤 평균 낸다. */
-function contribs(m,row,which,names){
-  const at=(which==="dir"?m.attrDir(row):m.attrMag(row));
-  const sc=(which==="dir"&&m.cal&&isFinite(m.cal.a))?m.cal.a:1;
-  const out=[];
-  for(let j=0;j<row.length;j++){
-    const t=(row[j]-m.mu[j])/m.sd[j], z=t>WZ?WZ:(t<-WZ?-WZ:t);
-    const c=at[j]*sc;
-    out.push({name:names[j]||("이름 없는 지표 "+(j+1)),z,w:(z?c/z:0),c,clipped:Math.abs(t)>WZ});
-  }
-  return out;
-}
-function aggContrib(lists){
-  const m=new Map();
-  for(const arr of lists)for(const it of arr){
-    const p=m.get(it.name)||{name:it.name,c:0,z:0,n:0};
-    p.c+=it.c/lists.length; p.z+=it.z/lists.length; p.n++;
-    m.set(it.name,p);
-  }
-  return [...m.values()].sort((a,b)=>Math.abs(b.c)-Math.abs(a.c));
-}
-
 /* ---------- 그리기 도구 ---------- */
 function mcv(id,H){
   const cv=$(id); if(!cv)return null;
@@ -1998,45 +2106,11 @@ function axisBox(g,L,R,T,B){
 }
 const canvasTag=(id,h)=>'<canvas id="'+id+'" height="'+h+'" style="margin-top:9px"></canvas>';
 
-/* 2차 확률 보정 곡선. 가로축은 평균 확률에서 0.5를 뺀 값, 세로축은 보정 뒤 상승 확률이다. */
-function drawCal(){
-  const c=mcv("cvCal",158); if(!c||!DIAG)return; const {g,W,H}=c, d=DIAG;
-  const x0=d.pIn-0.5;
-  const R=Math.max(0.08,Math.abs(x0)*1.7,(d.absQ.q90||0)*1.6);
-  const L=46,Rx=W-12,T=14,B=H-22;
-  const pts=[];
-  for(let i=0;i<=140;i++){const x=-R+2*R*i/140;pts.push([x,platt(d.cal,x)*100]);}
-  let mn=Math.min(...pts.map(p=>p[1])),mx=Math.max(...pts.map(p=>p[1]));
-  mn=Math.min(mn,50);mx=Math.max(mx,50);
-  const pd=(mx-mn)*0.16+0.4; mn-=pd; mx+=pd;
-  const X=v=>L+(Rx-L)*((v+R)/(2*R)), Y=v=>B-(B-T)*((v-mn)/(mx-mn));
-  for(let j=0;j<=3;j++){
-    const v=mn+(mx-mn)*j/3,yy=Math.round(Y(v))+.5;
-    g.strokeStyle="rgba(30,43,55,.7)";g.beginPath();g.moveTo(L,yy);g.lineTo(Rx,yy);g.stroke();
-    g.fillStyle="#4A5A69";g.textAlign="right";g.fillText(v.toFixed(1)+"%",L-6,yy+3);
-  }
-  g.strokeStyle="rgba(123,141,156,.45)";g.setLineDash([2,3]);
-  g.beginPath();g.moveTo(X(0),T);g.lineTo(X(0),B);g.stroke();g.setLineDash([]);
-  g.beginPath();
-  pts.forEach((p,i)=>i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1])));
-  g.strokeStyle="#5AAFCB";g.lineWidth=1.6;g.stroke();
-  const px=X(x0),py=Y(d.prob);
-  g.strokeStyle="rgba(226,169,75,.55)";g.lineWidth=1;g.setLineDash([2,3]);
-  g.beginPath();g.moveTo(px,B);g.lineTo(px,py);g.lineTo(L,py);g.stroke();g.setLineDash([]);
-  g.beginPath();g.arc(px,py,3.6,0,7);g.fillStyle="#E2A94B";g.fill();
-  axisBox(g,L,Rx,T,B);
-  g.fillStyle="#4A5A69";g.textAlign="left";g.fillText((-R).toFixed(3),L,B+14);
-  g.textAlign="center";g.fillText("0",X(0),B+14);
-  g.textAlign="right";g.fillText("+"+R.toFixed(3),Rx,B+14);
-  g.fillStyle="#E2A94B";g.textAlign="center";
-  g.fillText("지금 "+x0.toFixed(4),Math.min(Math.max(px,L+34),Rx-34),T-3);
-}
-
 /* 검증 구간에서 나온 신호 세기 분포. 지금 값이 어디에 서 있는지 같이 찍는다. */
 function drawHist(){
   const c=mcv("cvHist",176); if(!c||!DIAG)return; const {g,W,H}=c, d=DIAG;
   const arr=d.absList.map(v=>v*100);
-  const hi=Math.max(Math.max(...arr),d.aPP,d.aRawPP)*1.06;
+  const hi=Math.max(Math.max(...arr),d.aPP)*1.06;
   const NB=28,cnt=new Array(NB).fill(0);
   for(const v of arr){let k=Math.floor(v/hi*NB);if(k>=NB)k=NB-1;if(k<0)k=0;cnt[k]++;}
   const cmx=Math.max(...cnt)||1;
@@ -2057,7 +2131,6 @@ function drawHist(){
   mark(d.absQ.q50*100,"rgba(123,141,156,.8)","보통",0);
   mark(d.absQ.q80*100,"rgba(123,141,156,.9)","강",-11);
   mark(d.absQ.q90*100,"rgba(220,230,238,.75)","매우 강",0);
-  mark(d.aRawPP,"rgba(226,169,75,.85)","보정 전",-11);
   const x=X(d.aPP);
   g.strokeStyle="#5AAFCB";g.lineWidth=2;
   g.beginPath();g.moveTo(x+.5,T-6);g.lineTo(x+.5,B);g.stroke();
@@ -2100,7 +2173,7 @@ function drawSens(){
   g.fillStyle="#5AAFCB";g.textAlign="center";
   g.fillText("지금 "+d.prob.toFixed(1)+"%",Math.min(Math.max(px,L+34),Rx-34),T+2);
   g.fillStyle="rgba(90,175,203,.75)";g.textAlign="left";
-  g.fillText("연한 띠가 평소 빗나가는 폭 ±"+sg.toFixed(3)+"%",L+4,Y(sg)-4);
+  g.fillText("오차 폭 ±"+sg.toFixed(3)+"%",L+4,Y(sg)-4);
 }
 
 /* ---------- 막대 한 줄 ---------- */
@@ -2129,65 +2202,39 @@ function contribBlock(list,title,tail){
 function bodyDir(){
   const d=DIAG,K=d.models.length;
   let h='<div class="msec"><span class="lab">계산 흐름</span><div class="steps">';
-  h+='<div class="step"><span class="sl">지표</span><span class="sv">'+d.models[0].p+'개</span><span class="sn">표준화 뒤 ±'+WZ+'로 자름</span></div>';
-  h+='<div class="step"><span class="sl">원점수 평균</span><span class="sv">'+d.sDirMean.toFixed(4)+'</span><span class="sn">방법 '+K+'개</span></div>';
-  h+='<div class="step lead"><span class="sl">1차 보정 확률</span><span class="sv">'+(d.pIn*100).toFixed(2)+'%</span><span class="sn">방법별 확률의 평균</span></div>';
-  h+='<div class="step out"><span class="sl">2차 보정 확률</span><span class="sv">'+d.prob.toFixed(2)+'%</span><span class="sn">검증 구간으로 다시 맞춤</span></div>';
+  h+='<div class="step"><span class="sl">지표</span><span class="sv">'+d.models[0].p+'개</span><span class="sn">표준화 후 ±'+WZ+' 절단</span></div>';
+  h+='<div class="step"><span class="sl">원점수 가중평균</span><span class="sv">'+d.sDirMean.toFixed(4)+'</span><span class="sn">갈래 '+K+'개</span></div>';
+  h+='<div class="step out"><span class="sl">상승 확률</span><span class="sv">'+d.prob.toFixed(2)+'%</span><span class="sn">갈래별 보정 확률의 가중평균</span></div>';
   h+='</div></div>';
-
-  h+='<div class="msec"><span class="lab">1단계 · 방법마다 원점수를 만들고 확률로 바꾼다</span>';
-  h+='<div class="fx">원점수 = <em>학습 구간 평균 부호</em> + Σ ( 가중치 × 잘라 낸 표준화 지표 )'+
-     '<br>확률 = 1 / ( 1 + <em>e</em><sup>−( 기울기 × 원점수 + 절편 )</sup> )</div>';
-  h+='<table style="margin-top:10px"><thead><tr><th>방법</th><th>지표</th><th>규제</th><th>원점수</th><th>기울기</th><th>절편</th><th>확률</th></tr></thead><tbody>';
+  h+='<div class="msec"><span class="lab">갈래별 원점수와 확률 보정</span>';
+  h+='<div class="fx">확률 = 1 / ( 1 + <em>e</em><sup>−( 기울기 × 원점수 + 절편 )</sup> )</div>';
+  h+='<table style="margin-top:10px"><thead><tr><th>갈래</th><th>규제 · 무게</th><th>원점수</th><th>기울기</th><th>절편</th><th>보정 자료</th><th>확률</th></tr></thead><tbody>';
   for(const m of d.models)
-    h+='<tr><td>'+m.tag+'</td><td class="muted">'+m.p+'</td><td class="muted">'+m.alphaD+'</td><td>'+m.sDir.toFixed(4)+
+    h+='<tr><td>'+m.tag+'</td><td class="muted">'+m.alphaD+'</td><td>'+m.sDir.toFixed(4)+
        '</td><td class="muted">'+m.cal.a.toFixed(2)+'</td><td class="muted">'+m.cal.b.toFixed(3)+
-       '</td><td>'+(m.pK*100).toFixed(2)+'%</td></tr>';
-  h+='<tr class="hl"><td>평균</td><td class="muted">—</td><td class="muted">—</td><td>'+d.sDirMean.toFixed(4)+
-     '</td><td class="muted">—</td><td class="muted">—</td><td>'+(d.pIn*100).toFixed(2)+'%</td></tr>';
+       '</td><td class="muted">'+(m.calSrc||"—")+'</td><td>'+(m.pK*100).toFixed(2)+'%</td></tr>';
+  h+='<tr class="hl"><td>가중평균</td><td class="muted">—</td><td>'+d.sDirMean.toFixed(4)+
+     '</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td>'+d.prob.toFixed(2)+'%</td></tr>';
   h+='</tbody></table>';
-  h+='<p class="mnote">평균은 원점수가 아니라 확률 단계에서 낸다. 방법마다 점수의 눈금이 달라서 점수끼리 더하면 뜻이 어긋나기 때문이다.</p></div>';
-
-  h+='<div class="msec"><span class="lab">2단계 · 검증 구간으로 확률을 한 번 더 맞춘다</span>';
-  h+='<div class="fx">최종 확률 = 1 / ( 1 + <em>e</em><sup>−( <s>'+d.cal.a.toFixed(3)+'</s> × ( 평균 확률 − 0.5 ) + <s>'+d.cal.b.toFixed(4)+'</s> )</sup> ) '+
-     '= <b>'+d.prob.toFixed(2)+'%</b></div>';
-  h+=canvasTag("cvCal",158);
-  h+='<p class="mnote">파란 곡선이 보정 함수, 노란 점이 지금 자리다. 기울기가 '+d.cal.a.toFixed(2)+
-     '이므로 1차 확률이 0.5에서 벗어난 거리를 '+(d.cal.a>1?"더 벌린다":"더 좁힌다")+
-     '. 검증 구간에서 오른 봉 비율은 '+d.upShare.toFixed(1)+'퍼센트였고, 한쪽으로만 찍었을 때의 적중은 '+d.upBase.toFixed(1)+'퍼센트다.</p></div>';
-
-  h+=contribBlock(d.dirAgg,"3단계 · 어떤 지표가 원점수를 밀었나 · 방법 "+K+"개 평균",
-     "막대는 가중치와 표준화 값의 곱이다. 오른쪽이면 상승 쪽으로, 왼쪽이면 하락 쪽으로 점수를 밀었다는 뜻이다. "+
-     "표준화 값은 학습 구간 평균에서 표준편차 몇 배만큼 떨어졌는지를 말한다."+
-     (d.nameOk?"":" 지표 이름과 자리가 어긋나 번호로 표시한 항목이 있다."));
+  h+='<p class="mnote">보정은 학습에 쓰지 않은 최근 홀드아웃 구간으로 맞춘다. 검증 성적도 같은 확률 눈금으로 산출한다.</p></div>';
+  h+=contribBlock(d.dirAgg,"지표별 기여 · 갈래 "+K+"개 평균 · 로그 오즈",
+     "오른쪽은 상승, 왼쪽은 하락 방향 기여."+(d.nameOk?"":" 일부 지표는 번호로 표시."));
   return h;
 }
-
 /* ---------- 신호 강도 ---------- */
 function bodySig(){
   const d=DIAG;
   const cur=d.tiers.find(t=>t.name===d.tierName);
   let h='<div class="msec"><span class="lab">정의</span>';
-  h+='<div class="fx">신호 세기 = | 최종 확률 − 50% | = | '+d.prob.toFixed(2)+' − 50 | = <b>'+d.aPP.toFixed(3)+'%p</b></div>';
+  h+='<div class="fx">신호 세기 = | 상승 확률 − 50% | = | '+d.prob.toFixed(2)+' − 50 | = <b>'+d.aPP.toFixed(3)+'%p</b></div>';
   h+='<div class="steps">';
-  h+='<div class="step"><span class="sl">보통 경계</span><span class="sv">'+(d.absQ.q50*100).toFixed(3)+'</span><span class="sn">검증 분포 50번째</span></div>';
-  h+='<div class="step"><span class="sl">강 경계</span><span class="sv">'+(d.absQ.q80*100).toFixed(3)+'</span><span class="sn">검증 분포 80번째</span></div>';
-  h+='<div class="step"><span class="sl">매우 강 경계</span><span class="sv">'+(d.absQ.q90*100).toFixed(3)+'</span><span class="sn">검증 분포 90번째</span></div>';
+  h+='<div class="step"><span class="sl">보통 경계</span><span class="sv">'+(d.absQ.q50*100).toFixed(3)+'</span><span class="sn">검증 분포 50%</span></div>';
+  h+='<div class="step"><span class="sl">강 경계</span><span class="sv">'+(d.absQ.q80*100).toFixed(3)+'</span><span class="sn">검증 분포 80%</span></div>';
+  h+='<div class="step"><span class="sl">매우 강 경계</span><span class="sv">'+(d.absQ.q90*100).toFixed(3)+'</span><span class="sn">검증 분포 90%</span></div>';
   h+='<div class="step lead"><span class="sl">지금 값</span><span class="sv">'+d.aPP.toFixed(3)+'</span><span class="sn">등급 '+d.lvl+'</span></div>';
-  h+='</div>';
-  h+='<p class="mnote">막대 채움 비율은 지금 값을 매우 강 경계로 나눈 값이다. '+
-     d.aPP.toFixed(3)+' ÷ '+(d.absQ.q90*100).toFixed(3)+' = '+(d.absQ.q90>0?(d.aPP/(d.absQ.q90*100)).toFixed(3):"—")+
-     ' 이므로 '+(clamp01(d.aPP/((d.absQ.q90*100)||1))*100).toFixed(1)+'퍼센트까지 찬다.</p></div>';
-
-  h+='<div class="msec"><span class="lab">검증 구간에서 나온 신호 세기 분포</span>';
-  h+=canvasTag("cvHist",176);
-  h+='<p class="mnote">막대는 검증 '+d.absList.length+'회에서 나온 신호 세기의 분포다. 대부분이 왼쪽에 몰려 있다. '+
-     '한 시간 뒤 방향에 대해 알아낼 수 있는 정보가 원래 적기 때문이다.</p>';
-  h+='<p class="mnote"><strong>눈금이 어긋나는 지점이 하나 있다.</strong> 경계값은 2차 보정을 거치지 않은 분포에서 뽑았는데, '+
-     '지금 값은 2차 보정을 거친 뒤의 값이다. 보정 전 값으로 재면 '+d.aRawPP.toFixed(3)+'%p 이고, 이 잣대로는 등급이 '+d.lvlRaw+
-     '이 된다. 기울기가 '+d.cal.a.toFixed(2)+'인 만큼 두 값이 벌어지므로, 등급은 어림잡은 이름표로만 보는 편이 맞다.</p></div>';
-
-  h+='<div class="msec"><span class="lab">신호가 셀 때만 골라 냈을 때의 성적</span>';
+  h+='</div></div>';
+  h+='<div class="msec"><span class="lab">검증 구간 신호 세기 분포</span>'+canvasTag("cvHist",176)+'</div>';
+  h+='<div class="msec"><span class="lab">신호 세기 구간별 성적</span>';
   h+='<table><thead><tr><th>구간</th><th>횟수</th><th>적중</th><th>한쪽 찍기</th><th>초과</th></tr></thead><tbody>';
   for(const t of d.tiers){
     const on=(t.name===d.tierName);
@@ -2198,16 +2245,10 @@ function bodySig(){
        (isFinite(t.edge)?(t.edge>=0?"+":"")+t.edge.toFixed(2)+"p":"—")+'</td></tr>';
   }
   h+='</tbody></table>';
-  h+='<p class="mnote">지금 신호는 '+d.tierName+' 구간에 들어간다. 그 구간에서는 '+
-     (cur&&isFinite(cur.hit)?cur.hit.toFixed(2)+'퍼센트를 맞혔고 한쪽으로만 찍는 것보다 '+(cur.edge>=0?"+":"")+cur.edge.toFixed(2)+'퍼센트포인트 앞섰다':'표본이 모자라 성적을 내지 못했다')+
-     '. 구간을 좁힐수록 횟수가 줄어 성적이 흔들린다는 점은 감안해야 한다.</p></div>';
-
-  h+='<div class="msec"><span class="lab">참고 · 방향을 얼마나 알아냈는가</span>';
-  h+='<div class="fx">브라이어 기준 점수 = 1 − ( 예측 오차 제곱합 ÷ 고정 확률 오차 제곱합 ) = <b>'+d.skill.toFixed(4)+'</b>'+
-     '<br><em>0이면 아무것도 알아내지 못한 것, 클수록 더 알아낸 것이다.</em></div></div>';
+  h+='<p class="mnote">경계는 앞선 폴드의 표본외 분포에서 산출. 브라이어 기준 점수 '+d.skill.toFixed(4)+
+     (cur&&isFinite(cur.hit)?'. 현재 구간 적중 '+cur.hit.toFixed(2)+'%':'')+'.</p></div>';
   return h;
 }
-
 /* ---------- 가격 예측 ---------- */
 function bodyPred(){
   const d=DIAG,K=d.models.length;
@@ -2218,42 +2259,29 @@ function bodyPred(){
      ' = <b>'+(d.yhat*100).toFixed(4)+'%</b>'+
      '<br>예상 가격 = '+fmtP(d.base)+' × <em>e</em><sup>'+d.yhat.toFixed(6)+'</sup> = <b>'+fmtP(d.price)+'</b></div>';
   h+='<div class="steps">';
-  h+='<div class="step lead"><span class="sl">방향 계수</span><span class="sv">'+(w>=0?"+":"")+w.toFixed(4)+'</span><span class="sn">확률에서 0.5를 빼고 두 배</span></div>';
-  h+='<div class="step"><span class="sl">표준화 폭</span><span class="sv">'+d.magN.toFixed(4)+'</span><span class="sn">변동성 몇 배로 움직일지</span></div>';
-  h+='<div class="step"><span class="sl">24시간 변동성</span><span class="sv">'+(d.liveVol*100).toFixed(4)+'%</span><span class="sn">최근 24봉 수익률 표준편차</span></div>';
+  h+='<div class="step lead"><span class="sl">방향 계수</span><span class="sv">'+(w>=0?"+":"")+w.toFixed(4)+'</span><span class="sn">2 × (확률 − 0.5)</span></div>';
+  h+='<div class="step"><span class="sl">표준화 폭</span><span class="sv">'+d.magN.toFixed(4)+'</span><span class="sn">변동성 배수</span></div>';
+  h+='<div class="step"><span class="sl">24시간 변동성</span><span class="sv">'+(d.liveVol*100).toFixed(4)+'%</span><span class="sn">최근 24봉 표준편차</span></div>';
   h+='<div class="step out"><span class="sl">예상 변화율</span><span class="sv">'+(d.yhat*100).toFixed(4)+'%</span><span class="sn">세 값의 곱</span></div>';
   h+='</div></div>';
-
-  h+='<div class="msec"><span class="lab">방법별 폭 · 방향에는 관여하지 않는다</span>';
-  h+='<table><thead><tr><th>방법</th><th>규제</th><th>회귀 값</th><th>바닥</th><th>적용 값</th><th>변동성 곱</th></tr></thead><tbody>';
+  h+='<div class="msec"><span class="lab">갈래별 폭</span>';
+  h+='<table><thead><tr><th>갈래</th><th>규제</th><th>회귀 값</th><th>바닥</th><th>적용 값</th><th>변동성 곱</th></tr></thead><tbody>';
   for(const m of d.models)
     h+='<tr><td>'+m.tag+'</td><td class="muted">'+m.alphaM+'</td><td'+(m.sMagRaw<m.floor?' style="color:var(--down)"':'')+'>'+m.sMagRaw.toFixed(4)+
        '</td><td class="muted">'+m.floor.toFixed(4)+'</td><td>'+m.sMag.toFixed(4)+
        '</td><td class="muted">'+(m.sMag*d.liveVol*100).toFixed(4)+'%</td></tr>';
-  h+='<tr class="hl"><td>평균</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td>'+d.magN.toFixed(4)+
-     '</td><td>'+magPct.toFixed(4)+'%</td></tr>';
-  h+='</tbody></table>';
-  h+='<p class="mnote">폭은 음수가 될 수 없다. 회귀가 음수를 내면 학습 구간 평균 폭의 10퍼센트를 바닥으로 깔아 막는다'+
-     (d.models.some(m=>m.sMagRaw<m.floor)?'. 지금은 바닥이 실제로 걸린 방법이 있다':'. 지금은 바닥이 걸린 방법이 없다')+'.</p></div>';
-
-  h+=contribBlock(d.magAgg,"폭을 밀어 올린 지표 · 방법 "+K+"개 평균",
-     "여기서 나온 값은 크기뿐이다. 오른쪽으로 뻗은 막대가 많아도 가격이 오른다는 뜻이 아니라 크게 움직인다는 뜻이다.");
-
-  h+='<div class="msec"><span class="lab">확률이 바뀌면 예상 변화율은 어떻게 움직이나</span>';
-  h+=canvasTag("cvSens",178);
-  h+='<p class="mnote">노란 직선이 확률 대 예상 변화율이다. 폭이 고정된 상태에서는 확률이 1퍼센트포인트 움직일 때 변화율이 '+
-     (2*0.01*d.magN*d.liveVol*100).toFixed(5)+'퍼센트 움직인다. 확률이 정확히 50이면 선은 0을 지나므로 예상 가격은 지금 가격과 같아진다.</p></div>';
-
+  h+='<tr class="hl"><td>가중평균</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td>'+d.magN.toFixed(4)+
+     '</td><td>'+magPct.toFixed(4)+'%</td></tr></tbody></table>';
+  h+='<p class="mnote">회귀 값이 바닥(학습 평균 폭의 10%)보다 작으면 바닥 적용.</p></div>';
+  h+=contribBlock(d.magAgg,"폭 기여 지표 · 갈래 "+K+"개 평균","크기 기여만 의미. 방향과 무관.");
+  h+='<div class="msec"><span class="lab">확률 대 예상 변화율</span>'+canvasTag("cvSens",178)+'</div>';
   h+='<div class="msec"><span class="lab">오차 범위</span>';
-  h+='<div class="fx">68% 구간 = '+fmtP(d.base)+' × <em>e</em><sup>'+d.yhat.toFixed(6)+' ± '+d.sigma.toFixed(6)+'</sup>'+
-     ' = '+fmtP(d.base*Math.exp(d.yhat-d.sigma))+' ~ '+fmtP(d.base*Math.exp(d.yhat+d.sigma))+
-     '<br>예측 대 오차 비율 = '+Math.abs(d.yhat*100).toFixed(4)+' ÷ '+(d.sigma*100).toFixed(4)+' = <b>'+
-     (Math.abs(d.yhat)/d.sigma).toFixed(3)+'</b></div>';
-  h+='<p class="mnote">오차 폭은 검증 구간에서 실제 변화율과 예측 변화율의 차이를 제곱해 평균 낸 값이다. '+
-     '이 비율이 1보다 한참 작으면 가격 숫자 하나를 떼어 믿을 근거가 되지 않는다. 위쪽 확률이 알맹이고 가격은 그 확률을 눈에 보이게 옮겨 놓은 것이다.</p></div>';
+  h+='<div class="fx">오차 폭 = 표준화 오차 '+d.sigmaN.toFixed(3)+' × 24시간 변동성 '+(d.liveVol*100).toFixed(4)+'% = <b>'+(d.sigma*100).toFixed(4)+'%</b>'+
+     '<br>1시그마 구간 = '+fmtP(d.base*Math.exp(d.yhat-d.sigma))+' ~ '+fmtP(d.base*Math.exp(d.yhat+d.sigma))+
+     '<br>검증 구간 실제 포함률 = <b>'+d.cover1.toFixed(1)+'%</b>'+
+     '<br>예측 대 오차 비율 = '+(Math.abs(d.yhat)/d.sigma).toFixed(3)+'</div></div>';
   return h;
 }
-
 /* ---------- 열고 닫기 ---------- */
 function openDiag(kind){
   if(!DIAG)return;
@@ -2267,7 +2295,6 @@ function openDiag(kind){
   $("modal").hidden=false;
   document.body.style.overflow="hidden";
   const box=$("mBody").parentElement; if(box)box.scrollTop=0;
-  if(kind==="dir")drawCal();
   if(kind==="sig")drawHist();
   if(kind==="pred")drawSens();
   DIAG.openKind=kind;
@@ -2284,7 +2311,7 @@ async function loadLog(sym){
   if(!raw)return [];
   try{const a=JSON.parse(raw);return Array.isArray(a)?a:[];}catch(e){return [];}
 }
-const KEEP=24;
+const KEEP=720, SHOW=24;
 const saveLog=(l,sym)=>store.set(logKey(sym),JSON.stringify(l.slice(-KEEP)));
 async function updateLog(pred,bars,sym){
   let log=await loadLog(sym);
@@ -2305,9 +2332,9 @@ async function updateLog(pred,bars,sym){
 }
 function renderLog(log){
   $("logPanel").style.display=log.length?"block":"none";
-  $("logMeta").textContent="최근 "+log.length+"건 · "+STORE_KIND;
+  $("logMeta").textContent="보관 "+log.length+"건 · 표시 "+Math.min(SHOW,log.length)+"건 · "+STORE_KIND;
   const body=$("logBody");body.innerHTML="";
-  for(const r of log.slice().reverse()){
+  for(const r of log.slice(-SHOW).reverse()){
     /* 색은 오르내림이 아니라 맞았느냐 틀렸느냐로만 칠한다. 초록이면 맞힌 것, 빨강이면 틀린 것이다. */
     const done=r.actual!=null;
     const up=done&&r.actual>r.base;
@@ -2316,7 +2343,7 @@ function renderLog(log){
     const col=done?(ok?"var(--up)":"var(--down)"):"var(--dimmer)";
     const tr=document.createElement("tr");
     tr.innerHTML=
-      "<td class='muted'>"+fmtS(r.target)+"</td>"+
+      "<td class='muted'>"+fmtS(r.target+BAR_MS)+"</td>"+
       "<td style='color:"+col+"'>"+(guessUp?"상승":"하락")+
         (r.prob!=null?" "+r.prob.toFixed(1)+"%":"")+"</td>"+
       "<td>"+(done?"<span class='pill "+(ok?"ok":"no")+"'>"+(up?"상승":"하락")+"</span>"
@@ -2332,15 +2359,12 @@ function renderLog(log){
       if(r.actual>r.base)up++;
       mae+=Math.abs(r.actual-r.pred);nmae+=Math.abs(r.actual-r.base);
     }
-    const base=Math.max(up,done.length-up)/done.length*100;
-    el.textContent="초록은 맞힌 것, 빨강은 틀린 것이다. 지금까지 답이 나온 "+done.length+"번 중에 "+
-      hit+"번 맞혔다. 맞힌 비율은 "+(hit/done.length*100).toFixed(1)+
-      "퍼센트이고, 같은 기간에 그냥 한쪽으로만 찍었으면 "+base.toFixed(1)+
-      "퍼센트였다. 가격은 평균 "+fmtP(mae/done.length)+"만큼 빗나갔다. 예측을 아예 안 하고 지금 가격을 그대로 답으로 냈다면 "+
-      fmtP(nmae/done.length)+"만큼 빗나갔을 것이다.";
-  }else el.textContent="초록은 맞힌 것, 빨강은 틀린 것이다. 답이 나온 예측이 세 개보다 많아지면 여기에 성적을 모아서 보여준다.";
-  if(STORE_KIND==="이 화면에만")
-    el.textContent+=" 지금은 기록을 저장할 곳이 없어서 화면을 새로 고치면 다 사라진다. 이 파일을 내려받아 브라우저로 열면 남는다.";
+    const n=done.length,ph=hit/n,ci=1.96*Math.sqrt(ph*(1-ph)/n)*100;
+    const base=Math.max(up,n-up)/n*100;
+    el.textContent="실측 "+n+"건 · 적중 "+(ph*100).toFixed(1)+"% (95% 구간 ±"+ci.toFixed(1)+"p) · 한쪽 찍기 "+base.toFixed(1)+
+      "% · 가격 오차 "+fmtP(mae/n)+" (무예측 "+fmtP(nmae/n)+")";
+  }else el.textContent="실측 3건 이상부터 성적 표시.";
+  if(STORE_KIND==="이 화면에만")el.textContent+=" 저장소 없음. 새로고침 시 삭제.";
 }
 
 /* ================= 텔레그램 전송 =================
@@ -2387,10 +2411,10 @@ async function tgSend(text,pre){
   try{
     const r=await fetch(url,{method:"POST",body});
     const j=await r.json();
-    if(!j.ok)throw new Error(j.description||("응답 "+r.status));
+    if(!j.ok){const er=new Error(j.description||("응답 "+r.status));er.api=true;throw er;}
     return "응답 확인함";
   }catch(e){
-    if(/description|응답 4|응답 5/.test(e.message))throw e;
+    if(e.api)throw e;
     try{
       await fetch(url,{method:"POST",mode:"no-cors",body});
       return "던졌지만 응답은 못 읽음";
@@ -2438,13 +2462,13 @@ function gradeOf(R){
 function buildReport(out,reason){
   const first=out.find(o=>o.R);
   const L=[];
-  L.push("1시간 예측 · "+(first?fmtS(first.R.targetMs)+" 목표":"계산 실패")+(reason?" · "+reason:""));
+  L.push("1시간 예측 · "+(first?fmtS(first.R.targetMs+BAR_MS)+" 목표":"계산 실패")+(reason?" · "+reason:""));
 
   /* 지난 시간 채점. 한 줄에 한 코인, 폭을 좁게 잡아 휴대폰에서 가로로 밀리지 않게 한다. */
   const graded=out.map(o=>({o,g:gradeOf(o.R)}));
   const done=graded.filter(x=>x.g);
   L.push("");
-  L.push("지난 1시간 채점"+(first?" · "+pad(new Date(first.R.liveBar.t).getHours())+":00 마감":""));
+  L.push("지난 1시간 채점"+(first?" · "+pad(new Date(first.R.liveBar.t+BAR_MS).getHours())+":00 마감":""));
   for(const {o,g} of graded){
     if(!g){L.push(" "+padR(o.coin.tag,5)+"기록 없음");continue;}
     L.push(" "+padR(o.coin.tag,5)+padR(arrow(g.prob)+" "+g.prob.toFixed(1)+"%",13)+
@@ -2457,7 +2481,7 @@ function buildReport(out,reason){
   }
 
   L.push("");
-  L.push("다음 1시간"+(first?" · "+fmtS(first.R.targetMs)+" 목표":""));
+  L.push("다음 1시간"+(first?" · "+fmtS(first.R.targetMs+BAR_MS)+" 목표":""));
   for(const o of out){
     L.push("");
     if(!o.R){L.push(o.coin.tag+"  계산 실패");L.push("  "+o.err);continue;}
@@ -2465,8 +2489,8 @@ function buildReport(out,reason){
     L.push(padR(o.coin.tag,5)+padR(arrow(R.prob)+" "+R.prob.toFixed(1)+"%",13)+"신호 "+R.lvl);
     L.push("  "+fmtP(R.liveBar.c)+" → "+fmtP(R.price)+
            "  "+(R.yhat>=0?"+":"")+(R.yhat*100).toFixed(3)+"%");
-    L.push("  68% 구간 "+fmtP(R.liveBar.c*Math.exp(R.yhat-R.val.sigma))+
-           " ~ "+fmtP(R.liveBar.c*Math.exp(R.yhat+R.val.sigma)));
+    L.push("  1시그마 "+fmtP(R.liveBar.c*Math.exp(R.yhat-R.sigmaLive))+
+           " ~ "+fmtP(R.liveBar.c*Math.exp(R.yhat+R.sigmaLive)));
   }
   return L.join("\n");
 }
@@ -2499,7 +2523,9 @@ function startCountdown(){
     if(left<=0){
       NEXT_SLOT=nextSlot(now);
       el.textContent="계산 중";
-      runAll("정시");
+      if(JOB.busy)PENDING="정시";
+      else if(TG.on)runAll("정시");
+      else run();
       return;
     }
     const s=Math.floor(left/1000);
@@ -2513,155 +2539,73 @@ function startCountdown(){
     document.addEventListener("visibilitychange",()=>{if(!document.hidden&&timer)tick();});
   }
 }
-function flat(d){
-  const X=[],y=[],vol=[],cl=[];
-  d.meta.forEach((m,k)=>{if(isFinite(m.y)){X.push(d.rows[k]);y.push(m.y);vol.push(m.vol);cl.push(m.close);}});
-  return {X,y,vol,cl};
-}
-/* 지금 예측에 쓸 줄. 설계행렬이 가진 가장 최근 봉이다. 세 갈래가 같은 줄을 본다. */
-function liveRow(d,K){
-  let bi=-1,bk=-1;
-  d.meta.forEach((m,k)=>{if(m.i>bi){bi=m.i;bk=k;}});
-  if(bk<0)throw new Error("예측에 쓸 줄을 찾지 못했다");
-  const row=d.rows[bk];
-  return {i:bi,rows:new Array(K).fill(row),vol:d.meta[bk].vol};
-}
 const symText=(sym)=>{sym=sym||SYMBOL;const c=COINS.find(x=>x.sym===sym);return (c?c.name+" ":"")+sym;};
 const PANELS=["dirPanel","sigPanel","predPanel","chartPanel","uncPanel","valPanel"];
 
 /* ================= 계산 · 화면 · 저장 분리 =================
    화면을 건드리지 않고 코인 하나를 끝까지 계산한다. 백그라운드에서 네 코인을
    돌리려면 계산과 그리기가 떨어져 있어야 한다. */
-async function compute(sym,injected,st){
-  st=st||function(){};
-  let bars,host;
-  if(injected){bars=injected;host="직접 입력";}
-  else{st("시세 수신 중",-1);const r=await fetchSpot(sym);bars=r.bars;host=r.host;}
-
-  let ext={matched:0,funding:0};
-  let mkt={matched:0,self:false};
-  if(!injected){
-    st("선물 데이터 수신 중",-1);
-    try{ext=await fetchDerivatives(bars,sym);}catch(e){ext={matched:0,funding:0,err:e.message};}
-    st("맞은편 코인 데이터 수신 중",-1);
-    try{mkt=await fetchMarket(bars,host,sym);}catch(e){mkt={matched:0,self:false,err:e.message};}
-  }
-
-  st("지표 생성 중 · 기록 "+bars.length+"개",0.08);
-  await yieldUI();
-
-  const hasExt=ext.matched>MIN_BARS;
-  const hasMkt=mkt.matched>MIN_BARS;
-
-  /*
-    코인별 파라미터 최적화.
-    래그 깊이와 롤링 창 조합, 그리고 선물 입력 사용 여부를 코인마다 따로 고른다.
-    다만 고르는 데 쓴 구간에서 성적을 보고하면 그 자체가 부풀림이다.
-    그래서 앞 65퍼센트에서만 후보를 고르고, 뒤 35퍼센트는 손대지 않았다가
-    확정된 조합 하나로만 성적을 낸다.
-  */
-  const cand=[];
-  for(const cfg of CFGS){
-    const d=buildDesign(bars,false,cfg,hasMkt);
-    if(d.meta.length>MIN_BARS)cand.push({cfg,useExt:false,d});
-    if(hasExt){
-      const de=buildDesign(bars,true,cfg,hasMkt);
-      if(de.meta.length>MIN_BARS)cand.push({cfg,useExt:true,d:de});
-    }
-  }
-  if(!cand.length||flat(cand[0].d).X.length<300)throw new Error("연습에 쓸 기록이 모자란다");
-
-  const nRef=flat(cand[0].d).X.length;
-  const splitAt=Math.floor(nRef*0.65);
-
-  for(let k=0;k<cand.length;k++){
-    const c=cand[k];
-    st("방법 탐색 "+(k+1)+"/"+cand.length+" · "+c.cfg.tag+
-       (c.useExt?" + 선물":"")+" · 지표 "+c.d.p+"개", 0.1+0.5*(k/cand.length));
-    await yieldUI();
-    const F=flat(c.d);
-    const cut=Math.min(splitAt,F.X.length);
-    try{
-      const r=await walkForward(F.X.slice(0,cut),F.y.slice(0,cut),
-                  F.vol.slice(0,cut),F.cl.slice(0,cut),["ridge"],null,null,
-                  {folds:3,minTrain:Math.floor(cut*0.5)});
-      c.sel=r.skill; c.selEdge=r.edge;
-    }catch(e){ c.sel=NaN; c.selEdge=NaN; }
-  }
-
-  /* 재료 묶음 하나를 확정한다. 여기까지는 선형으로만 재서 값싸게 끝낸다. */
-  const ranked=cand.filter(c=>isFinite(c.sel)).sort((a,b)=>b.sel-a.sel);
-  const best=(ranked.length?ranked[0]:cand[0]);
-  const cfgTag=best.cfg.tag+(best.useExt?"+선물":"");
-  const F=flat(best.d);
-  const nAll=F.X.length;
-
-  /*
-    갈래별 무게 정하기.
-    선형은 흔들림이 적고, 부스팅은 재료가 겹치는 자리를 잡아내고, 신경망은 그 사이를 매끄럽게 잇는다.
-    어느 쪽이 이 코인에 맞는지는 미리 알 수 없다. 그래서 앞 구간에서 셋을 따로 돌려 보고
-    잘한 쪽에 무게를 더 준다. 다만 절반은 무조건 똑같이 나눈다. 앞 구간에서 벌어진 차이도
-    상당 부분은 운이라서, 거기에 전부를 걸면 다음 구간에서 그대로 뒤집힌다.
-  */
-  const cut2=Math.min(splitAt,nAll);
-  st("갈래 시험 · "+cfgTag,0.6);
-  const fw=await walkForward(F.X.slice(0,cut2),F.y.slice(0,cut2),F.vol.slice(0,cut2),F.cl.slice(0,cut2),
-              FAMS,null,(k,n)=>{st("갈래 시험 "+k+"/"+n,0.6+0.12*(k/n));},
-              {folds:3,minTrain:Math.floor(cut2*0.55),dirOnly:true});
-  const sk=fw.famSkill.map(x=>Math.max(0,x)), ssk=sk.reduce((a,b)=>a+b,0);
-  const W=sk.map(x=>ssk>0?(0.5/FAMS.length+0.5*x/ssk):1/FAMS.length);
-  {let z=0;for(const x of W)z+=x;for(let k=0;k<W.length;k++)W[k]/=z;}
-
-  const top=FAMS.map((f,k)=>({cfg:best.cfg,useExt:best.useExt,d:best.d,fam:f,w:W[k]}));
-  const tagOf=c=>FAM_TAG[c.fam];
-  const ensTag=cfgTag+" · "+FAMS.map(f=>FAM_TAG[f]).join("+");
-
-  /* 확정된 구성으로만, 고를 때 들여다보지 않은 뒤 구간에서 성적을 낸다 */
-  st("검증 중 · "+ensTag,0.73);
-  const val=await walkForward(F.X,F.y,F.vol,F.cl,FAMS,W,
-              (k,n)=>{st("검증 "+k+"/"+n,0.73+0.19*(k/n));},
-              {folds:4,minTrain:Math.floor(nAll*0.65)});
-  await store.set(CFG_KEY(sym),JSON.stringify({tags:[cfgTag].concat(FAMS.map(f=>FAM_TAG[f])),p:best.d.p}));
-
-  st("최종 학습 중",0.93);
-  const yM=F.y.map((v,i)=>Math.abs(v)/(F.vol[i]+EPS)), yS=F.y.map(v=>v>0?1:-1);
-  const wDir=sampleW(0,nAll,F.y,F.vol,HALF_LIFE,true), wMag=sampleW(0,nAll,F.y,F.vol,HALF_LIFE,false);
-  const models=[];
-  for(const f of FAMS)models.push(await fitMember(f,F.X,yM,yS,F.y,wDir,wMag,0,nAll));
-  const LR=liveRow(best.d,models.length);
-  const liveVol=LR.vol;
-  const liveBar=bars[LR.i];
-
-  /*
-    1단계 방향. 학습 구간 보정을 거친 확률을 검증 구간 보정으로 한 번 더 통과시킨다.
-    2단계 크기. 부호 없는 폭만 뽑는다.
-    3단계 가격. 두 값을 곱한다. 이 순서 밖에서 가격이 만들어지는 경로는 없다.
-  */
-  let pIn=0,magN=0;
-  for(let k=0;k<models.length;k++){
-    pIn+=W[k]*probUp(models[k],LR.rows[k]);
-    magN+=W[k]*predMag(models[k],LR.rows[k]);
-  }
-  const prob=platt(val.cal,pIn-0.5)*100;
-  const conf=prob/100-0.5;
-  const yhat=2*conf*magN*liveVol;
-  const price=liveBar.c*Math.exp(yhat);
-  const targetMs=liveBar.t+BAR_MS;
-  const pred={ret:yhat,price,base:liveBar.c,targetMs,prob};
-
-  const a=Math.abs(conf);
-  let lvl,note;
-  if(a>=val.absQ.q90){lvl="매우 강";note="지금까지 나온 신호 중에 가장 센 편에 든다.";}
-  else if(a>=val.absQ.q80){lvl="강";note="꽤 또렷한 편이다.";}
-  else if(a>=val.absQ.q50){lvl="보통";note="특별할 것 없는 보통 세기다.";}
-  else{lvl="약";note="신호가 약하다. 그래서 예상 가격도 지금 가격 가까이에 딱 붙는다. 이럴 때는 그냥 넘기는 편이 낫다.";}
-
-  return {sym,injected:!!injected,bars,host,ext,mkt,hasExt,hasMkt,cand,top,best,tagOf,ensTag,W,
-          anchName:ANCHOR_NAME(sym),fw,
-          val,models,LR,liveVol,liveBar,pIn,prob,conf,magN,yhat,price,targetMs,pred,lvl,note,log:null};
+/* ================= 계산 실행기 =================
+   계산은 Web Worker에서 돈다. 화면이 끊기지 않고 숨은 탭에서도 덜 늦춰진다.
+   워커를 만들 수 없는 환경이면 같은 코드를 메인 스레드에서 돌린다. */
+const WORKER_TAIL=`
+self.onmessage=async e=>{
+  const {id,sym,injected,cache,force}=e.data;
+  try{
+    const R=await compute(sym,injected,(t,f)=>self.postMessage({type:"st",id,t,f}),cache,force);
+    self.postMessage({type:"ok",id,R});
+  }catch(err){ self.postMessage({type:"err",id,err:String((err&&err.message)||err)}); }
+};`;
+let WORKER=null, WORKER_OK=true, JOBID=0;
+const JOBS=new Map();
+function getWorker(){
+  if(!WORKER_OK)return null;
+  if(WORKER)return WORKER;
+  try{
+    const src=document.getElementById("core").textContent+"\n"+WORKER_TAIL;
+    const url=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));
+    WORKER=new Worker(url);
+    WORKER.onmessage=e=>{
+      const m=e.data,j=JOBS.get(m.id);
+      if(!j)return;
+      if(m.type==="st"){j.st(m.t,m.f);return;}
+      JOBS.delete(m.id);
+      if(m.type==="ok")j.res(m.R); else j.rej(new Error(m.err));
+    };
+    WORKER.onerror=e=>{
+      if(e&&e.preventDefault)e.preventDefault();
+      WORKER_OK=false;
+      try{WORKER.terminate();}catch(_){}
+      WORKER=null;
+      for(const [id,j] of JOBS){JOBS.delete(id);j.fallback();}
+    };
+    return WORKER;
+  }catch(e){ WORKER_OK=false; return null; }
+}
+function computeAsync(sym,injected,st,cache,force){
+  const local=()=>compute(sym,injected,st,cache,force);
+  const w=getWorker();
+  if(!w)return local();
+  return new Promise((res,rej)=>{
+    const id=++JOBID;
+    JOBS.set(id,{st,res,rej,fallback:()=>local().then(res,rej)});
+    w.postMessage({id,sym,injected,cache,force});
+  });
+}
+async function loadCache(sym){
+  const raw=await store.get(CFG_KEY(sym));
+  if(!raw)return null;
+  try{return JSON.parse(raw);}catch(e){return null;}
+}
+async function computeCoin(sym,injected,st,force){
+  const cache=injected?null:await loadCache(sym);
+  const R=await computeAsync(sym,injected||null,st,cache,!!force);
+  if(R.cache&&!R.reused)await store.set(CFG_KEY(sym),JSON.stringify(R.cache));
+  delete R.cache;
+  return R;
 }
 
-/* 계산 결과를 저장소에 남긴다. 요약 칸과 이력표가 이 값을 읽는다. */
+/* 계산 결과를 저장소에 남긴다 */
 async function persist(R){
   await store.set(SNAP_KEY(R.sym),JSON.stringify({
     prob:R.prob,ret:R.yhat,price:R.price,base:R.liveBar.c,targetMs:R.targetMs,
@@ -2671,33 +2615,27 @@ async function persist(R){
   return R;
 }
 
-/* 계산 결과를 화면에 옮긴다. 지금 보고 있는 코인일 때만 부른다. */
+/* 화면 그리기. 지금 보고 있는 코인일 때만 부른다. */
 function render(R){
-  const {val,top,best,cand,ensTag,hasMkt,models,LR,liveBar,liveVol,W,anchName,
-         pIn,prob,conf,magN,yhat,price,targetMs,pred,lvl,note,bars,tagOf}=R;
-  const mktTag=hasMkt?(" · "+anchName+" 흐름 포함"):"";
-
+  const {val,ensTag,hasMkt,liveBar,liveVol,W,anchName,
+         prob,conf,magN,yhat,price,targetMs,pred,lvl,note,bars,sigmaLive,diag}=R;
+  const mktTag=hasMkt?(" · "+anchName+" 포함"):"";
+  const tgt=targetMs+BAR_MS;   /* 표시용 목표 시각 = 예측 대상 봉의 마감 */
   $("skel").style.display="none";
   PANELS.forEach((id,k)=>{
     const el=$(id);
     if(el.style.display!=="block"){
-      el.style.display="block";
-      el.classList.add("fade");
-      el.style.animationDelay=(k*55)+"ms";
+      el.style.display="block"; el.classList.add("fade"); el.style.animationDelay=(k*55)+"ms";
     }
   });
-
-  /* ---- 방향 ---- */
-  $("dirTime").textContent=fmtT(targetMs)+" 기준";
+  /* 방향 */
+  $("dirTime").textContent=fmtT(tgt)+" 목표";
   const pv=$("probVal");
   pv.style.color=prob>=50?"var(--up)":"var(--down)";
   animateNum(pv,prob,v=>v.toFixed(1)+"<span class='unit'>%</span>");
   renderGauge(prob,val.upShare,val.absQ.q80,val.absQ.q90);
-  $("dirNote").textContent=
-    "시험해 본 기간에는 오른 시간이 전체의 "+val.upShare.toFixed(1)+"퍼센트였다. 그래서 아무것도 계산하지 않고 매번 한쪽으로만 찍어도 "+
-    val.upBase.toFixed(1)+"퍼센트는 맞는다. 위에 있는 확률이 50에서 얼마나 멀리 떨어졌는지, 딱 그만큼만 이 프로그램이 새로 알아낸 몫이다.";
-
-  /* ---- 신호 세기 ---- */
+  $("dirNote").textContent="검증 구간 상승 비율 "+val.upShare.toFixed(1)+"%, 한쪽 찍기 적중 "+val.upBase.toFixed(1)+"%.";
+  /* 신호 세기 */
   const a=Math.abs(conf);
   $("confLevel").textContent=lvl;
   $("confNote").textContent=note;
@@ -2706,43 +2644,20 @@ function render(R){
   $("kUpShare").textContent=val.upShare.toFixed(1)+"%";
   $("kBase").textContent=val.upBase.toFixed(1)+"%";
   $("kCfg").textContent=ensTag+mktTag;
-
-  /* ---- 세부 연산 붙잡아 두기 ---- */
-  {
-    const lvlOf=x=>x>=val.absQ.q90?"매우 강":(x>=val.absQ.q80?"강":(x>=val.absQ.q50?"보통":"약"));
-    const tierOf=x=>x>=val.absQ.q90?COVER_NAME[3]:(x>=val.absQ.q80?COVER_NAME[2]:(x>=val.absQ.q50?COVER_NAME[1]:COVER_NAME[0]));
-    const aRaw=Math.abs(pIn-0.5);
-    const md=[],dirL=[],magL=[];
-    let nameOk=true,sSum=0;
-    for(let k=0;k<models.length;k++){
-      const m=models[k],row=LR.rows[k],c=top[k];
-      const nm=featNames(c.cfg,c.useExt,hasMkt,anchName);
-      if(nm.length!==row.length)nameOk=false;
-      const sD=predDir(m,row);
-      const sMagRaw=predMagRaw(m,row);
-      sSum+=W[k]*sD;
-      md.push({tag:tagOf(c),p:row.length,sDir:sD,pK:platt(m.cal,sD),cal:m.cal,
-               alphaD:m.dir.alpha+" · 무게 "+W[k].toFixed(2),alphaM:m.mag.alpha,
-               sMagRaw,floor:m.mag.floor,sMag:Math.max(sMagRaw,m.mag.floor)});
-      dirL.push(contribs(m,row,"dir",nm));
-      magL.push(contribs(m,row,"mag",nm));
-    }
-    DIAG={
-      coinName:symText(R.sym),tag:ensTag+mktTag,targetMs,
-      base:liveBar.c,liveVol,pIn,prob,conf,magN,yhat,price,
-      sDirMean:sSum,
-      cal:val.cal,sigma:val.sigma,upShare:val.upShare,upBase:val.upBase,
-      absQ:val.absQ,absList:val.absList,tiers:val.tiers,skill:val.skill,
-      n:val.n,hit:val.hit,edge:val.edge,
-      aPP:Math.abs(conf)*100,aRawPP:aRaw*100,
-      lvl,lvlRaw:lvlOf(aRaw),tierName:tierOf(Math.abs(conf)),
-      models:md,dirAgg:aggContrib(dirL),magAgg:aggContrib(magL),nameOk,openKind:null
-    };
-    ["btnDir","btnSig","btnPred"].forEach(id=>{$(id).disabled=false;});
-  }
-
-  /* ---- 가격과 유도 경로 ---- */
-  $("targetTime").textContent=fmtT(targetMs);
+  /* 세부 연산 */
+  DIAG={
+    coinName:symText(R.sym),tag:ensTag+mktTag,targetMs:tgt,
+    base:liveBar.c,liveVol,prob,conf,magN,yhat,price,
+    sDirMean:diag.sDirMean,pIn:R.pIn,
+    sigma:sigmaLive,sigmaN:val.sigmaN,cover1:val.cover1,upShare:val.upShare,upBase:val.upBase,
+    absQ:val.absQ,absList:val.absList,tiers:val.tiers,skill:val.skill,
+    n:val.n,hit:val.hit,edge:val.edge,
+    aPP:diag.aPP,lvl,tierName:diag.tierName,
+    models:diag.md,dirAgg:diag.dirAgg,magAgg:diag.magAgg,nameOk:diag.nameOk,openKind:null
+  };
+  ["btnDir","btnSig","btnPred"].forEach(id=>{$(id).disabled=false;});
+  /* 가격 */
+  $("targetTime").textContent=fmtT(tgt)+" 목표";
   animateNum($("predPrice"),price,v=>fmtP(v)+"<span class='unit'>USDT</span>");
   const rd=$("predRet");
   rd.textContent=(yhat>=0?"+":"")+(yhat*100).toFixed(3)+" %";
@@ -2754,27 +2669,17 @@ function render(R){
   hw.style.color=conf>=0?"var(--up)":"var(--down)";
   animateNum($("hMag"),magN*liveVol*100,v=>v.toFixed(3)+" %");
   animateNum($("hRet"),yhat*100,v=>(v>=0?"+":"")+v.toFixed(3)+" %");
-  $("decompNote").textContent=
-    "오를 확률 "+prob.toFixed(1)+"퍼센트에서 방향 점수 "+(2*conf).toFixed(3)+
-    "이 나왔다. 여기에 움직일 폭 "+(magN*liveVol*100).toFixed(3)+"퍼센트를 곱하니 "+
-    (yhat*100).toFixed(3)+"퍼센트가 됐다. 확률이 딱 50이면 방향 점수가 0이 되니까 곱한 값도 0이 되고, 예상 가격은 지금 가격과 같아진다. "+
-    "폭은 언제나 0보다 크기 때문에, 확률이 오른다고 하면 예상 가격도 반드시 올라간다. 둘이 서로 다른 말을 할 수가 없다.";
-
-  /* ---- 불확실성 ---- */
-  $("band1").textContent=
-    fmtP(liveBar.c*Math.exp(yhat-val.sigma))+" ~ "+fmtP(liveBar.c*Math.exp(yhat+val.sigma));
-  $("uSigma").textContent=(val.sigma*100).toFixed(3)+"%";
-  const snr=Math.abs(yhat)/val.sigma;
+  $("decompNote").textContent="방향 계수 × 변동 폭 = 예상 변화율. 확률 50%이면 0.";
+  /* 오차 범위 */
+  $("band1").textContent=fmtP(liveBar.c*Math.exp(yhat-sigmaLive))+" ~ "+fmtP(liveBar.c*Math.exp(yhat+sigmaLive));
+  $("uSigma").textContent=(sigmaLive*100).toFixed(3)+"%";
+  $("uCover").textContent=val.cover1.toFixed(1)+"% · "+val.cover2.toFixed(1)+"%";
+  const snr=Math.abs(yhat)/(sigmaLive||1);
   $("snr").textContent=snr.toFixed(2)+" 시그마";
   $("snrMeter").style.width=(clamp01(snr)*100).toFixed(1)+"%";
-  $("snrText").textContent=
-    "찍은 움직임이 평소 빗나가는 폭의 "+snr.toFixed(2)+"배라는 뜻이다. "+
-    (snr<0.3?"1보다 한참 작다. 방향이 헷갈리면 예상 크기가 저절로 줄어들도록 만들어 놓았기 때문이다. 가격 숫자 하나만 떼어 믿을 일은 아니고, 위쪽 확률이 진짜 알맹이다."
-           :"이런 값이 계속 나온다면 지난 기록을 통째로 외워 버린 것은 아닌지 의심해야 한다.");
-
-  /* ---- 성적표 ---- */
-  $("valMeta").textContent=
-    top.length+"갈래 앙상블 · 지표 "+best.d.p+" · 표본 "+val.n;
+  $("snrText").textContent=snr<0.3?"예측 크기가 오차 폭보다 훨씬 작다. 가격보다 확률을 볼 것.":"예측 크기가 큰 편이다.";
+  /* 성적표 */
+  $("valMeta").textContent=FAMS.length+"갈래 앙상블 · 지표 "+R.p+" · 표본 "+val.n+(R.reused?" · 저장된 구성":"");
   $("mHit").textContent=val.hit.toFixed(2)+"%";
   $("mUp").textContent=val.upBase.toFixed(2)+"%";
   const ee=$("mEdge");
@@ -2785,120 +2690,78 @@ function render(R){
   im.style.color=val.imp>0?"var(--up)":(val.imp<0?"var(--down)":"var(--text)");
   const tTop=val.tiers[val.tiers.length-1];
   $("mTop").textContent=isFinite(tTop.hit)?tTop.hit.toFixed(2)+"%":"—";
-  $("mTopNote").textContent=
-    isFinite(tTop.edge)?("가장 센 10퍼센트 · "+tTop.n+"번 · 그냥 찍기보다 "+(tTop.edge>=0?"+":"")+tTop.edge.toFixed(1)+"p"):"가장 센 10퍼센트";
-  $("mSigma").textContent=(val.sigma*100).toFixed(3)+"%";
+  $("mTopNote").textContent=isFinite(tTop.edge)?(tTop.n+"회 · "+(tTop.edge>=0?"+":"")+tTop.edge.toFixed(1)+"p"):"상위 10%";
+  $("mSigma").textContent=(val.sigmaN).toFixed(3)+"배";
   renderTiers(val.tiers);
-
   let verdict;
-  if(val.hit>55)
-    verdict="맞힌 비율이 55퍼센트를 넘었다. 잘했다는 뜻이 아니다. 어딘가에서 미래 답안지가 슬쩍 새어 들어왔거나, 시험한 기간이 한쪽으로만 쭉 흘러간 별난 구간일 가능성이 크다. 기간을 바꿔 다시 재봐야 한다.";
-  else if(val.edge>1)
-    verdict="그냥 찍는 것보다 "+val.edge.toFixed(1)+"퍼센트포인트 앞선다. 방향에 대해 아는 게 조금은 있다는 뜻이다. 다만 사고팔 때 드는 돈까지 이기려면 대략 56퍼센트는 되어야 하니, 이 정도로 돈을 벌 수는 없다.";
-  else if(val.edge<-1)
-    verdict="그냥 찍는 것보다 "+Math.abs(val.edge).toFixed(1)+"퍼센트포인트 못하다. 매번 한쪽으로만 찍느니만 못하다는 뜻이니, 이 기간에서는 배울 규칙을 찾아내지 못한 것이다.";
-  else
-    verdict="그냥 찍는 것과 사실상 같다. 지금 보이는 맞힌 비율은 오른 시간이 조금 더 많았다는 사실에서 온 것이지, 이 프로그램의 실력이 아니다. 가격과 거래량만 가지고 한 시간 뒤를 맞히려 하면 원래 이 정도가 나온다.";
+  if(val.hit>55)verdict="적중 55% 초과. 누설이나 편향 구간 여부 확인 필요.";
+  else if(val.edge>1)verdict="한쪽 찍기 대비 +"+val.edge.toFixed(1)+"p. 거래 비용을 넘기에는 부족.";
+  else if(val.edge<-1)verdict="한쪽 찍기 대비 "+val.edge.toFixed(1)+"p. 유효한 규칙 없음.";
+  else verdict="한쪽 찍기와 사실상 동일.";
   {
-    const tried=cand.filter(c=>isFinite(c.selEdge)).map(c=>c.selEdge);
-    const lo=tried.length?Math.min(...tried):NaN, hi=tried.length?Math.max(...tried):NaN;
-    const wtxt=FAMS.map((f,k)=>FAM_TAG[f]+" "+(W[k]*100).toFixed(0)+"퍼센트").join(", ");
-    verdict+=" 이 코인에 쓸 재료 묶음을 "+cand.length+"가지 시험해 봤다. 앞쪽 구간에서 성적이 "+
-      lo.toFixed(1)+"에서 "+hi.toFixed(1)+"퍼센트포인트까지 갈렸다. 이 차이는 대부분 운이라서 다음 구간에 가면 순위가 쉽게 뒤집힌다. "+
-      "고른 묶음은 "+ensTag+"이다. 그 위에 선형, 부스팅, 신경망 세 갈래를 각각 돌리고 확률 단계에서 섞었다. "+
-      "무게는 "+wtxt+"인데, 절반은 무조건 똑같이 나누고 나머지 절반만 앞 구간 성적으로 갈랐다"+
-      (hasMkt?". 여기에 "+anchName+"이 같은 시각까지 어떻게 움직였는지도 재료로 넣었다":"")+
-      ". 위 성적표는 고를 때 한 번도 들여다보지 않은 뒷구간에서, 이 구성 그대로 낸 것이다.";
+    const tried=(R.candEdges||[]).filter(isFinite);
+    const wtxt=FAMS.map((f,k)=>FAM_TAG[f]+" "+(W[k]*100).toFixed(0)+"%").join(", ");
+    verdict+=" 후보 "+R.nCand+"개"+(tried.length?"(앞 구간 "+Math.min(...tried).toFixed(1)+"~"+Math.max(...tried).toFixed(1)+"p)":"")+
+      " 중 "+R.cfgTag+" 선택. 무게 "+wtxt+".";
   }
   $("verdict").textContent=verdict;
-
-  drawChart(bars,pred,val.sigma);
+  drawChart(bars,pred,sigmaLive);
   if(R.log)renderLog(R.log);
 }
-
-const doneText=R=>"완료 · "+R.host.replace("https://","")+" · 기록 "+R.bars.length+"개"+
-  (R.hasExt?" · 선물 "+R.ext.matched+"개":"")+(R.hasMkt?" · "+R.anchName+" "+R.mkt.matched+"개":"");
-
-let JOB={busy:false};
-
-/* ================= 화면 복원용 보관본 =================
-   코인 단추를 눌러 옮겨 다닐 때 다시 계산하지 않으려면, 화면을 그리는 데 필요한 값을
-   들고 있어야 한다. 계산 결과를 통째로 들고 있을 수는 없다. 설계행렬 여덟 벌과
-   파생 계열이 코인 하나당 수십 메가씩 붙어 있기 때문이다.
-   그래서 그리는 데 실제로 쓰는 것만 남긴다. 봉은 차트가 보는 마지막 90개,
-   후보 목록은 성적 숫자만, 모델은 학습 구간 확률 배열을 뗀 껍데기다.
-   이 상태로 코인 하나당 1메가 아래로 떨어진다. */
+const doneText=R=>"완료 · "+R.host.replace("https://","")+" · 기록 "+R.nBars+"개"+
+  (R.hasExt?" · 선물 "+R.ext.matched+"개":"")+(R.hasMkt?" · "+R.anchName+" "+R.mkt.matched+"개":"")+
+  (R.reused?" · 저장된 구성":" · 전체 탐색");
+let JOB={busy:false}, PENDING=null;
+/* 코인 전환용 보관본. 봉은 차트에 쓰는 90개만 남긴다. */
 const VIEW=new Map();
-function viewOf(R,done){
-  return {
-    sym:R.sym, injected:R.injected, at:Date.now(), done,
-    bars:R.bars.slice(-90),
-    host:R.host, ext:R.ext, mkt:R.mkt, hasExt:R.hasExt, hasMkt:R.hasMkt,
-    cand:R.cand.map(c=>({selEdge:c.selEdge})),
-    top:R.top.map(c=>({cfg:c.cfg,useExt:c.useExt,fam:c.fam,w:c.w})),
-    best:{cfg:R.best.cfg,useExt:R.best.useExt,d:{p:R.best.d.p}},
-    tagOf:R.tagOf, ensTag:R.ensTag, W:R.W, anchName:R.anchName,
-    val:R.val,
-    models:R.models.map(m=>{const o=Object.assign({},m);delete o.trP;return o;}),
-    LR:{i:R.LR.i,rows:R.LR.rows,vol:R.LR.vol},
-    liveVol:R.liveVol, liveBar:R.liveBar,
-    pIn:R.pIn, prob:R.prob, conf:R.conf, magN:R.magN,
-    yhat:R.yhat, price:R.price, targetMs:R.targetMs, pred:R.pred,
-    lvl:R.lvl, note:R.note, log:R.log
-  };
-}
-
-/*
-  보고서에 필요한 값만 남기고 나머지는 버린다.
-*/
+const viewOf=(R,done)=>Object.assign({},R,{bars:R.bars.slice(-90),at:Date.now(),done});
 const slim=R=>({sym:R.sym,prob:R.prob,lvl:R.lvl,yhat:R.yhat,price:R.price,targetMs:R.targetMs,
-  liveBar:{t:R.liveBar.t,c:R.liveBar.c},
-  val:{sigma:R.val.sigma,hit:R.val.hit,upBase:R.val.upBase,edge:R.val.edge,n:R.val.n},
-  log:R.log});
-
-async function run(injected){
+  liveBar:R.liveBar,sigmaLive:R.sigmaLive,log:R.log});
+function flushPending(){
+  if(!PENDING)return;
+  const r=PENDING; PENDING=null;
+  setTimeout(()=>{TG.on?runAll(r):run();},0);
+}
+async function run(injected,force){
   if(JOB.busy)return null;
   JOB.busy=true;
-  const btn=$("refresh");
-  btn.disabled=true; renderCoins(true); renderSummary(true);
+  $("refresh").disabled=true; $("research").disabled=true; renderCoins(true); renderSummary(true);
   setStatus(injected?"입력 값 읽는 중":"시세 수신 중","");
   setProgress(-1);
   try{
-    const R=await compute(SYMBOL,injected,(t,f)=>{setStatus(t,"");setProgress(f);});
+    const R=await computeCoin(SYMBOL,injected,(t,f)=>{setStatus(t,"");setProgress(f);},force);
     $("manualPanel").style.display="none";
-    setProgress(0.96);
+    setProgress(0.97);
     await persist(R);
     render(R);
     VIEW.set(R.sym,viewOf(R,doneText(R)));
     await refreshSummary(!injected);
-    setProgress(1);
-    setTimeout(()=>setProgress(null),700);
+    setProgress(1); setTimeout(()=>setProgress(null),700);
     setStatus(doneText(R),"live");
-    startCountdown();
     return R;
   }catch(e){
     setProgress(null);
     $("skel").style.display="none";
-    setStatus("수신 실패: "+e.message,"err");
+    setStatus("실패: "+e.message,"err");
     if(!injected)$("manualPanel").style.display="block";
     return null;
-  }finally{JOB.busy=false;btn.disabled=false;renderCoins(false);renderSummary(false);}
+  }finally{
+    JOB.busy=false; $("refresh").disabled=false; $("research").disabled=false;
+    renderCoins(false); renderSummary(false);
+    startCountdown(); flushPending();
+  }
 }
-
-/* ================= 네 코인 한꺼번에 =================
-   매시 정각 1분에 부른다. 코인을 하나씩 순서대로 돌린다. 동시에 돌리면
-   메모리가 네 배로 뛰고 요청도 한꺼번에 몰려서 오히려 느려진다. */
+/* 네 코인을 순서대로 계산한다 */
 async function runAll(reason){
   if(JOB.busy)return null;
   JOB.busy=true;
-  const btn=$("refresh");
-  btn.disabled=true; renderCoins(true); renderSummary(true);
+  $("refresh").disabled=true; $("research").disabled=true; renderCoins(true); renderSummary(true);
   const out=[];
   try{
     for(let i=0;i<COINS.length;i++){
       const c=COINS[i], head="["+c.tag+" "+(i+1)+"/"+COINS.length+"] ";
       try{
-        const R=await compute(c.sym,null,(t,f)=>{
+        const R=await computeCoin(c.sym,null,(t,f)=>{
           setStatus(head+t,"");
           setProgress(f<0?-1:(i+clamp01(f))/COINS.length);
         });
@@ -2906,9 +2769,7 @@ async function runAll(reason){
         if(c.sym===SYMBOL){$("manualPanel").style.display="none";render(R);}
         VIEW.set(c.sym,viewOf(R,doneText(R)));
         out.push({coin:c,R:slim(R)});
-      }catch(e){
-        out.push({coin:c,err:e.message});
-      }
+      }catch(e){ out.push({coin:c,err:e.message}); }
       await yieldUI();
     }
     await refreshSummary(true);
@@ -2916,24 +2777,18 @@ async function runAll(reason){
     setStatus("전체 계산 완료 · "+ok+"/"+COINS.length+" · "+fmtS(Date.now()),ok?"live":"err");
     setProgress(1); setTimeout(()=>setProgress(null),700);
   }finally{
-    JOB.busy=false; btn.disabled=false; renderCoins(false); renderSummary(false);
+    JOB.busy=false; $("refresh").disabled=false; $("research").disabled=false;
+    renderCoins(false); renderSummary(false);
     startCountdown();
   }
   if(TG.on&&out.some(o=>o.R)){
-    try{
-      const r=await tgSend(buildReport(out,reason),true);
-      tgLog("보냄 · "+fmtS(Date.now())+" · "+r);
-    }catch(e){ tgLog("전송 실패 · "+e.message); }
+    try{ const r=await tgSend(buildReport(out,reason),true); tgLog("보냄 · "+fmtS(Date.now())+" · "+r); }
+    catch(e){ tgLog("전송 실패 · "+e.message); }
   }
+  flushPending();
   return out;
 }
-
-/*
-  코인 단추는 보는 대상만 바꾼다. 계산은 하지 않는다.
-  이미 계산해 둔 코인이면 그 결과를 그대로 다시 그리고, 없으면 빈 화면에 안내만 남긴다.
-  코인 하나를 새로 계산하는 길은 새로고침 단추 하나뿐이고,
-  네 코인을 한꺼번에 계산하는 길은 아래 수동 실행과 매시 정각 자동 실행 두 가지다.
-*/
+/* 코인 단추는 보는 대상만 바꾼다 */
 async function selectCoin(sym){
   if(sym===SYMBOL||JOB.busy)return;
   SYMBOL=sym;
@@ -2943,15 +2798,10 @@ async function selectCoin(sym){
   closeDiag(); DIAG=null;
   ["btnDir","btnSig","btnPred"].forEach(id=>{$(id).disabled=true;});
   ["probVal","predPrice","hProb","hW","hMag","hRet"].forEach(id=>{$(id).__v=undefined;});
-  PANELS.concat(["logPanel"]).forEach(id=>{
-    const el=$(id); el.style.display="none"; el.classList.remove("fade");
-  });
+  PANELS.concat(["logPanel"]).forEach(id=>{const el=$(id); el.style.display="none"; el.classList.remove("fade");});
   $("skel").style.display="none";
   $("manualPanel").style.display="none";
-  renderCoins(false);
-  renderSummary(false);
-  setProgress(null);
-
+  renderCoins(false); renderSummary(false); setProgress(null);
   const V=VIEW.get(sym);
   if(V){
     V.log=await loadLog(sym);
@@ -2959,7 +2809,7 @@ async function selectCoin(sym){
     setStatus(V.done+" · "+fmtS(V.at)+" 계산분","live");
   }else{
     renderLog(await loadLog(sym));
-    setStatus("계산해 둔 값이 없다 · 새로고침을 누르면 이 코인만 계산한다","");
+    setStatus("계산값 없음 · 재계산을 누르면 이 코인만 계산","");
   }
 }
 function renderCoins(busy){
@@ -3042,6 +2892,7 @@ document.getElementById("fileIn").addEventListener("change",ev=>{
   const rd=new FileReader();rd.onload=()=>applyManual(String(rd.result));rd.readAsText(f);
 });
 document.getElementById("refresh").addEventListener("click",()=>run());
+document.getElementById("research").addEventListener("click",()=>run(null,true));
 document.getElementById("btnDir").addEventListener("click",()=>openDiag("dir"));
 document.getElementById("btnSig").addEventListener("click",()=>openDiag("sig"));
 document.getElementById("btnPred").addEventListener("click",()=>openDiag("pred"));
@@ -3050,9 +2901,8 @@ document.getElementById("mBack").addEventListener("click",closeDiag);
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.getElementById("modal").hidden)closeDiag();});
 window.addEventListener("resize",()=>{
   if(!DIAG||!DIAG.openKind)return;
-  if(DIAG.openKind==="dir")drawCal();
-  else if(DIAG.openKind==="sig")drawHist();
-  else drawSens();
+  if(DIAG.openKind==="sig")drawHist();
+  else if(DIAG.openKind==="pred")drawSens();
 });
 document.getElementById("clearLog").addEventListener("click",async()=>{await saveLog([]);renderLog([]);});
 
