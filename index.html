@@ -602,7 +602,38 @@ const yieldUI=(()=>{
 })();
 
 /* ================= 데이터 ================= */
-async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error("응답 "+r.status);return r.json();}
+/* 요청 하나의 제한 시간과 재시도 횟수. 거래소가 응답을 끊어도 화면이 무한정 멈추지 않게 한다. */
+const FETCH_TIMEOUT_MS=20000, FETCH_RETRIES=2;
+const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
+async function getJSON(u,opts){
+  opts=opts||{};
+  const timeout=opts.timeout||FETCH_TIMEOUT_MS;
+  const retries=opts.retries==null?FETCH_RETRIES:opts.retries;
+  let lastErr=null;
+  for(let a=0;a<=retries;a++){
+    if(a>0)await sleepMs(1000*a);
+    const ctl=typeof AbortController!=="undefined"?new AbortController():null;
+    let timer=null,timedOut=false;
+    if(ctl)timer=setTimeout(()=>{timedOut=true;ctl.abort();},timeout);
+    try{
+      const r=await fetch(u,ctl?{signal:ctl.signal}:undefined);
+      if(!r.ok){
+        const err=new Error("응답 "+r.status);
+        /* 429·5xx만 다시 시도하고 나머지 4xx는 바로 실패로 넘긴다. */
+        if(r.status>=500||r.status===429){err.retry=true;}
+        throw err;
+      }
+      return await r.json();
+    }catch(e){
+      if(e&&!e.retry&&e.name!=="AbortError"&&e.name!=="TypeError")throw e;
+      if(timedOut||(e&&e.name==="AbortError"))lastErr=new Error("응답 시간 초과 ("+Math.round(timeout/1000)+"초)");
+      else lastErr=e;
+    }finally{
+      if(timer)clearTimeout(timer);
+    }
+  }
+  throw lastErr;
+}
 async function fetchKlinePages(host,path,sym){
   let rows=[],end=null;
   for(let p=0;p<PAGES;p++){
@@ -620,7 +651,7 @@ async function fetchTickers(){
   const q=encodeURIComponent(JSON.stringify(COINS.map(c=>c.sym)));
   for(const h of SPOT_HOSTS){
     try{
-      const r=await getJSON(h+"/api/v3/ticker/24hr?symbols="+q);
+      const r=await getJSON(h+"/api/v3/ticker/24hr?symbols="+q,{timeout:8000,retries:1});
       if(!Array.isArray(r)||!r.length)continue;
       const m={};
       for(const t of r)m[t.symbol]={c:+t.lastPrice,ch:+t.priceChangePercent};
@@ -638,7 +669,7 @@ async function fetchSpot(sym){
       if(rows.length<MIN_BARS)throw new Error("기록 수가 모자란다");
       /* 미완성 봉 판정은 거래소 시계로 한다. 로컬 시계가 앞서 있으면 형성 중인 봉이 섞인다. */
       let now=Date.now();
-      try{const t0=Date.now(),st=await getJSON(h+"/api/v3/time");now=st.serverTime+(Date.now()-t0)/2;}catch(e){}
+      try{const t0=Date.now(),st=await getJSON(h+"/api/v3/time",{timeout:8000,retries:1});now=st.serverTime+(Date.now()-t0)/2;}catch(e){}
       const seen=new Set(),out=[];
       for(const k of rows){
         if(seen.has(k[0]))continue; seen.add(k[0]);
