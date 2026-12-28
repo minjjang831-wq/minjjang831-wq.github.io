@@ -315,6 +315,9 @@
   .cval{text-align:right;font-variant-numeric:tabular-nums;}
   .mnote{font-size:12px;color:var(--dim);line-height:1.58;margin:9px 0 0;}
   .mnote strong{color:var(--text);font-weight:500;}
+  .moff{margin-top:10px;padding:8px 11px;border:1px solid rgba(90,175,203,.35);border-radius:6px;
+        background:rgba(90,175,203,.06);font-size:12px;color:var(--dim);line-height:1.55;}
+  .moff strong{color:var(--sig);font-weight:500;}
   tr.hl td{background:rgba(90,175,203,.09);color:var(--text);}
   .mtag{margin-left:6px;font-size:9.5px;padding:0 5px;border-radius:8px;border:1px solid rgba(90,175,203,.45);color:var(--sig);}
   @media(max-width:560px){
@@ -532,6 +535,7 @@
       <span class="msub" id="mSub"></span>
       <button class="mbtn" id="mClose">닫기</button>
     </div>
+    <div class="moff" id="mOff" style="display:none"></div>
     <div id="mBody"></div>
   </div>
 </div>
@@ -2093,6 +2097,16 @@ const coinTag=sym=>(COINS.find(c=>c.sym===sym)||{}).tag||sym;
 const officialCoin=c=>{const o=OFFICIAL&&OFFICIAL.coins&&(OFFICIAL.coins[c.tag]||OFFICIAL.coins[c.sym]);return o&&o.prob!=null&&isFinite(+o.prob)?o:null;};
 const officialHist=(tag,targetOpenMs)=>{const h=OFFICIAL&&OFFICIAL.history&&OFFICIAL.history[offKey(targetOpenMs+BAR_MS)];return h&&h[tag]?h[tag]:null;};
 const offDirUp=(dir,prob)=>dir==null?(+prob>=50):String(dir).indexOf("하")<0;
+/* 이 화면의 목표 시각(tgtMs)에 공식 값을 쓸지. 공식 목표가 로컬보다 오래됐으면(정각 직후 공식 갱신 전) null을 돌려 로컬 계산을 쓰게 한다. */
+const officialUse=(sym,tgtMs)=>{
+  const o=officialCoin({tag:coinTag(sym),sym:sym});
+  if(!o)return null;
+  const ot=OFFICIAL?offMs(OFFICIAL.targetTime):NaN;
+  if(isFinite(ot)&&ot<tgtMs)return null;
+  return {coin:o,targetMs:ot};
+};
+/* 신호 등급별 설명. 공식 파일의 sig(약·보통·강·매우 강)에도 같은 문구를 쓴다. */
+const LVL_NOTE={[LVL_VS]:"검증 구간 상위 10% 세기.",[LVL_S]:"검증 구간 상위 20% 세기.",[LVL_N]:"중간 세기.",[LVL_W]:"약한 신호. 참고만."};
 async function loadOfficialSignals(){
   try{
     const r=await fetch("./official_signals.json?ts="+Date.now(),{cache:"no-store"});
@@ -2400,6 +2414,13 @@ function openDiag(kind){
   if(!t)return;
   $("mTitle").textContent=t[0];
   $("mSub").textContent=DIAG.coinName+" · "+fmtT(DIAG.targetMs)+" 기준 · "+DIAG.tag;
+  const of=DIAG.official,offBox=$("mOff");
+  if(offBox){
+    offBox.style.display=of?"block":"none";
+    if(of)offBox.innerHTML="화면 표시는 공식 기준(official_signals.json · "+of.label+"): 상승 확률 <strong>"+of.prob.toFixed(1)+"%</strong>"+
+      (of.sig?" · 신호 <strong>"+of.sig+"</strong>":"")+". 아래 계산 과정은 이 브라우저 로컬 모델 계산: 상승 확률 "+
+      DIAG.prob.toFixed(1)+"% · 신호 "+DIAG.lvl+".";
+  }
   $("mBody").innerHTML=t[1]();
   $("modal").hidden=false;
   document.body.style.overflow="hidden";
@@ -2806,19 +2827,28 @@ function render(R){
       el.style.display="block"; el.classList.add("fade"); el.style.animationDelay=(k*55)+"ms";
     }
   });
+  /* 방향 · 신호 강도: 공식 신호 파일(official_signals.json)이 이 목표와 같거나 더 최신이면 공식 prob·sig를 우선 보여 준다.
+     파일을 못 읽었거나 로컬 계산이 더 최신이면(정각 직후 공식 갱신 전) 이 브라우저의 계산값을 그대로 쓴다. */
+  const offUse=officialUse(R.sym,tgt);
+  const dirTgt=offUse&&isFinite(offUse.targetMs)?offUse.targetMs:tgt;
+  const dirProb=offUse?+offUse.coin.prob:prob;
+  const dirUp=offUse?offDirUp(offUse.coin.dir,dirProb):(prob>=50);
+  const offSig=offUse&&offUse.coin.sig?normLvl(offUse.coin.sig):null;
+  const sigLvl=offSig||lvl;
+  const sigNote=offSig?(LVL_NOTE[offSig]||note):note;
+  const sigA=offUse?Math.abs(dirProb-50)/100:Math.abs(conf);
   /* 방향 */
-  $("dirTime").textContent=fmtT(tgt)+" 목표";
+  $("dirTime").innerHTML=fmtT(dirTgt)+" 목표"+(offUse?' · <span style="color:var(--sig)">공식 기준</span>':"");
   const pv=$("probVal");
-  pv.style.color=prob>=50?"var(--up)":"var(--down)";
-  animateNum(pv,prob,v=>v.toFixed(1)+"<span class='unit'>%</span>");
-  renderGauge(prob,val.upShare,val.absQ.q80,val.absQ.q90);
+  pv.style.color=dirUp?"var(--up)":"var(--down)";
+  animateNum(pv,dirProb,v=>v.toFixed(1)+"<span class='unit'>%</span>");
+  renderGauge(dirProb,val.upShare,val.absQ.q80,val.absQ.q90);
   $("dirNote").textContent="검증 구간 상승 비율 "+val.upShare.toFixed(1)+"%, 한쪽 찍기 적중 "+val.upBase.toFixed(1)+"%.";
   /* 신호 세기 */
-  const a=Math.abs(conf);
-  $("confLevel").textContent=lvl;
-  $("confNote").textContent=note;
-  $("sigPip").style.background=prob>=50?"var(--up)":"var(--down)";
-  $("sigMeter").style.width=(clamp01(a/(val.absQ.q90||1))*100).toFixed(1)+"%";
+  $("confLevel").textContent=sigLvl;
+  $("confNote").textContent=sigNote;
+  $("sigPip").style.background=dirUp?"var(--up)":"var(--down)";
+  $("sigMeter").style.width=(clamp01(sigA/(val.absQ.q90||1))*100).toFixed(1)+"%";
   $("kUpShare").textContent=val.upShare.toFixed(1)+"%";
   $("kBase").textContent=val.upBase.toFixed(1)+"%";
   $("kCfg").textContent=ensTag+mktTag;
@@ -2826,6 +2856,9 @@ function render(R){
   DIAG={
     coinName:symText(R.sym),tag:ensTag+mktTag,targetMs:tgt,
     base:liveBar.c,liveVol,prob,conf,magN,yhat,price,
+    /* 세부 연산 팝업은 이 브라우저 로컬 계산(prob·conf·lvl)을 설명한다. 화면에 보이는 공식 기준 값은 여기 따로 담아 팝업 맨 위에 밝힌다. */
+    official:offUse?{prob:+offUse.coin.prob,dir:offUse.coin.dir,up:dirUp,sig:offSig,
+      label:OFFICIAL.updatedLabel||OFFICIAL.updatedAt||OFFICIAL.targetTime}:null,
     sDirMean:diag.sDirMean,pIn:R.pIn,
     sigma:sigmaLive,sigmaN:val.sigmaN,cover1:val.cover1,upShare:val.upShare,upBase:val.upBase,
     absQ:val.absQ,absList:val.absList,tiers:val.tiers,skill:val.skill,
@@ -3145,7 +3178,12 @@ setInterval(async()=>{
   const before=OFFICIAL?OFFICIAL.targetTime+"|"+(OFFICIAL.updatedAt||""):"";
   const o=await loadOfficialSignals();
   const after=o?o.targetTime+"|"+(o.updatedAt||""):"";
-  if(before!==after){renderSummary();if(LAST_LOG)renderLog(LAST_LOG);}
+  if(before!==after){
+    renderSummary();if(LAST_LOG)renderLog(LAST_LOG);
+    /* 열려 있는 상세 패널(방향 확률·신호 강도)도 새 공식 값으로 다시 그린다. 팝업이 열려 있으면 같은 내용으로 다시 연다 */
+    const V=VIEW.get(SYMBOL);
+    if(V){const kind=DIAG&&DIAG.openKind; render(V); if(kind)openDiag(kind);}
+  }
 },180000);
 </script>
 </body>
