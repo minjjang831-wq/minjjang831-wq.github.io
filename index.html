@@ -140,6 +140,8 @@
         border-top:1px solid var(--line-2);font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;}
   .sage{font-family:var(--mono);font-size:10px;color:var(--dimmer);margin-top:4px;
         overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .scmp{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:3px;
+        overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 
   /* ---------- 방향 게이지 ---------- */
   .gauge{margin-top:16px;}
@@ -2079,23 +2081,67 @@ function ageText(ms){
   if(h<24)return h+"시간 전";
   return Math.floor(h/24)+"일 전";
 }
+/* ---------- 공식 신호 JSON ----------
+   피클이 매시 계산해 GitHub에 올린 official_signals.json.
+   있으면 종합 요약과 예측 이력은 이 값을 우선 보여 줘 콘솔과 미니앱 숫자가 같아진다.
+   파일을 못 읽거나 형식이 다르면 OFFICIAL=null 로 두고 기존 브라우저 계산을 그대로 보여 준다. */
+let OFFICIAL=null;
+const OFF_TZ=9*3600*1000;
+const offKey=ms=>{const d=new Date(ms+OFF_TZ);return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())+"T"+pad(d.getUTCHours())+":00";};
+const offMs=key=>{const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(key||""));return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])-OFF_TZ:NaN;};
+const coinTag=sym=>(COINS.find(c=>c.sym===sym)||{}).tag||sym;
+const officialCoin=c=>{const o=OFFICIAL&&OFFICIAL.coins&&(OFFICIAL.coins[c.tag]||OFFICIAL.coins[c.sym]);return o&&o.prob!=null&&isFinite(+o.prob)?o:null;};
+const officialHist=(tag,targetOpenMs)=>{const h=OFFICIAL&&OFFICIAL.history&&OFFICIAL.history[offKey(targetOpenMs+BAR_MS)];return h&&h[tag]?h[tag]:null;};
+const offDirUp=(dir,prob)=>dir==null?(+prob>=50):String(dir).indexOf("하")<0;
+async function loadOfficialSignals(){
+  try{
+    const r=await fetch("./official_signals.json?ts="+Date.now(),{cache:"no-store"});
+    if(!r.ok)throw new Error("응답 "+r.status);
+    const j=await r.json();
+    if(!j||typeof j!=="object"||!j.targetTime||!j.coins||typeof j.coins!=="object")throw new Error("형식이 다르다");
+    OFFICIAL=j;
+  }catch(e){ OFFICIAL=null; }
+  return OFFICIAL;
+}
 function renderSummary(busy){
   const box=$("sumGrid");
-  const any=TICK||Object.keys(SNAPS).length;
+  const offAny=!!(OFFICIAL&&OFFICIAL.coins&&Object.keys(OFFICIAL.coins).length);
+  const any=TICK||Object.keys(SNAPS).length||offAny;
   $("sumPanel").style.display=any?"block":"none";
   if(!any)return;
   const nowTarget=Math.ceil(Date.now()/BAR_MS)*BAR_MS;  /* 지금 진행 중인 봉이 끝나는 시각 */
+  const offLabel=OFFICIAL?offMs(OFFICIAL.targetTime):NaN;
+  let offShown=0;
   box.innerHTML="";
   for(const c of COINS){
     const t=TICK&&TICK[c.sym], s=SNAPS[c.sym];
+    const o=officialCoin(c);
+    const localLabel=s?s.targetMs+BAR_MS:NaN;
+    /* 공식 파일의 목표 시각이 로컬 스냅샷보다 오래됐으면(정각 직후 공식 갱신 전) 로컬 최신값을 보여 준다 */
+    const useOff=!!(o&&!(isFinite(offLabel)&&isFinite(localLabel)&&localLabel>offLabel));
+    if(useOff)offShown++;
     const b=document.createElement("button");
     b.className="scell"+(c.sym===SYMBOL?" on":"");
     b.disabled=!!busy;
     let h='<div class="stag"><b>'+c.tag+'</b><i>'+c.name+'</i></div>';
-    h+='<div class="sprice">'+(t?fmtP(t.c):(s?fmtP(s.base):"—"))+'</div>';
+    h+='<div class="sprice">'+(t?fmtP(t.c):(useOff&&o.lastPrice!=null&&isFinite(+o.lastPrice)?fmtP(+o.lastPrice):(s?fmtP(s.base):"—")))+'</div>';
     h+='<div class="schg" style="color:'+(t?(t.ch>=0?"var(--up)":"var(--down)"):"var(--dimmer)")+'">'+
        (t?((t.ch>=0?"+":"")+t.ch.toFixed(2)+"% · 24시간"):"시세 대기")+'</div>';
-    if(s){
+    if(useOff){
+      const prob=+o.prob, up=offDirUp(o.dir,prob);
+      const pred=(o.pred!=null&&isFinite(+o.pred))?+o.pred:0;
+      const col=up?"var(--up)":"var(--down)";
+      h+='<div class="srow"><span style="color:'+col+'">'+(up?"상승":"하락")+" "+prob.toFixed(1)+'%</span>'+
+         '<span style="color:var(--amb)">'+(pred>=0?"+":"")+pred.toFixed(3)+'%</span></div>';
+      h+='<div class="sage">'+(isFinite(offLabel)?fmtS(offLabel):OFFICIAL.targetTime)+" 목표 · 신호 "+(o.sig||"—")+
+         (o.statusText?" · "+o.statusText:"")+' · <span style="color:var(--sig)">공식</span></div>';
+      /* 수동 계산을 돌렸을 때 공식 값과 다르면 작게 나란히 남긴다 */
+      if(s&&isFinite(offLabel)&&isFinite(localLabel)&&Math.abs(localLabel-offLabel)<60000){
+        const sp=+s.prob, sl=normLvl(s.lvl);
+        if(Math.abs(sp-prob)>=0.05||sl!==normLvl(o.sig))
+          h+='<div class="scmp">내 계산 '+(sp>=50?"상승":"하락")+" "+sp.toFixed(1)+"% · 신호 "+(sl||"—")+'</div>';
+      }
+    }else if(s){
       const col=s.prob>=50?"var(--up)":"var(--down)";
       h+='<div class="srow"><span style="color:'+col+'">'+(s.prob>=50?"상승":"하락")+" "+s.prob.toFixed(1)+'%</span>'+
          '<span style="color:var(--amb)">'+(s.ret>=0?"+":"")+(s.ret*100).toFixed(3)+'%</span></div>';
@@ -2110,10 +2156,15 @@ function renderSummary(busy){
     b.addEventListener("click",()=>selectCoin(c.sym));
     box.appendChild(b);
   }
-  $("sumMeta").textContent=TICK?"시세는 실시간 · 예측은 각 코인을 마지막으로 연 시점":"예측은 각 코인을 마지막으로 연 시점";
+  const offLbl=OFFICIAL?(OFFICIAL.updatedLabel||OFFICIAL.updatedAt||OFFICIAL.targetTime):"";
+  const offTag="공식 기준 · "+offLbl;
+  $("sumMeta").textContent=OFFICIAL
+    ? (offShown?((TICK?"시세는 실시간 · ":"")+offTag):((TICK?"시세는 실시간 · ":"")+"로컬 최신 계산 · 공식 파일 "+offLbl))
+    : (TICK?"시세는 실시간 · 예측은 각 코인을 마지막으로 연 시점":"예측은 각 코인을 마지막으로 연 시점");
 }
 async function refreshSummary(withTick){
   SNAPS=await loadSnaps();
+  await loadOfficialSignals();
   renderSummary();
   if(withTick){
     try{const t=await fetchTickers();if(t){TICK=t;renderSummary();}}catch(e){}
@@ -2406,28 +2457,39 @@ async function updateLog(pred,bars,sym){
   if(!sym||sym===SYMBOL)renderLog(log);
   return log;
 }
+let LAST_LOG=null;
 function renderLog(log){
+  LAST_LOG=log;
   $("logPanel").style.display=log.length?"block":"none";
   $("logMeta").textContent="보관 "+log.length+"건 · 표시 "+Math.min(SHOW,log.length)+"건 · "+STORE_KIND;
   const body=$("logBody");body.innerHTML="";
+  const tag=coinTag(SYMBOL);
   for(const r of log.slice(-SHOW).reverse()){
     /* 색은 오르내림이 아니라 맞았느냐 틀렸느냐로만 칠한다. 초록이면 맞힌 것, 빨강이면 틀린 것이다. */
     const done=r.actual!=null;
     const up=done&&r.actual>r.base;
-    const guessUp=(r.prob??50)>50;
+    /* 공식 이력에 같은 목표 시각이 있으면 그 확률·방향을 보여 준다 (재탐색 직후 숫자 불일치 방지) */
+    const oh=officialHist(tag,r.target);
+    const dprob=oh&&oh.prob!=null&&isFinite(+oh.prob)?+oh.prob:r.prob;
+    const guessUp=(oh?offDirUp(oh.dir,dprob):((r.prob??50)>50));
     const ok=done?(up===guessUp):null;
     const col=done?(ok?"var(--up)":"var(--down)"):"var(--dimmer)";
     const tr=document.createElement("tr");
     tr.innerHTML=
       "<td class='muted'>"+fmtS(r.target+BAR_MS)+"</td>"+
       "<td style='color:"+col+"'>"+(guessUp?"상승":"하락")+
-        (r.prob!=null?" "+r.prob.toFixed(1)+"%":"")+"</td>"+
+        (dprob!=null?" "+dprob.toFixed(1)+"%":"")+"</td>"+
       "<td>"+(done?"<span class='pill "+(ok?"ok":"no")+"'>"+(up?"상승":"하락")+"</span>"
                   :"<span class='pill w'>대기</span>")+"</td>"+
       "<td class='muted'>"+(done?fmtP(r.pred-r.actual):"—")+"</td>";
     body.appendChild(tr);
   }
-  const done=log.filter(r=>r.actual!=null),el=$("logSummary");
+  /* 성적 집계도 공식 이력이 있는 행은 공식 확률·등급으로 맞춘다 */
+  const done=log.filter(r=>r.actual!=null).map(r=>{
+    const oh=officialHist(tag,r.target);
+    return (oh&&oh.prob!=null&&isFinite(+oh.prob))
+      ?Object.assign({},r,{prob:+oh.prob,lvl:oh.sig?normLvl(oh.sig):r.lvl}) : r;
+  }),el=$("logSummary");
   if(done.length>=3){
     let hit=0,up=0,mae=0,nmae=0;
     for(const r of done){
@@ -3072,10 +3134,19 @@ document.getElementById("tgNow").addEventListener("click",async()=>{
   document.getElementById("symLabel").textContent=symText();
   renderCoins(false);
   await loadTG();
+  await loadOfficialSignals();
   renderLog(await loadLog());
   refreshSummary(true);
   run();
 })();
+/* 공식 신호 파일은 매시 갱신된다. 열어 둔 화면도 3분마다 새 파일을 확인해 바뀌면 다시 그린다 */
+setInterval(async()=>{
+  if(document.hidden||(typeof JOB!=="undefined"&&JOB.busy))return;
+  const before=OFFICIAL?OFFICIAL.targetTime+"|"+(OFFICIAL.updatedAt||""):"";
+  const o=await loadOfficialSignals();
+  const after=o?o.targetTime+"|"+(o.updatedAt||""):"";
+  if(before!==after){renderSummary();if(LAST_LOG)renderLog(LAST_LOG);}
+},180000);
 </script>
 </body>
 </html>
