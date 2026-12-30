@@ -2063,7 +2063,7 @@ function renderChart(k){
    지금 보고 있는 코인만 방금 계산한 값이다. 나머지는 그 코인을 마지막으로 열었을 때
    계산해 둔 값을 그대로 보여준다. 네 코인을 매번 다 계산하면 너무 오래 걸리기 때문이다.
    그래서 언제 계산한 값인지를 칸마다 같이 적는다.                                      */
-let TICK=null,SNAPS={};
+let TICK=null,SNAPS={},SUM_READY=false;
 const SNAP_KEY=sym=>"fx1h:snap:"+sym;
 async function loadSnaps(){
   const out={};
@@ -2117,6 +2117,24 @@ async function loadOfficialSignals(){
 }
 function renderSummary(busy){
   const box=$("sumGrid");
+  if(!SUM_READY){
+    $("sumPanel").style.display="block";
+    $("sumMeta").textContent="데이터 불러오는 중 · 계산 완료 후 표시";
+    box.innerHTML="";
+    for(const c of COINS){
+      const b=document.createElement("button");
+      b.className="scell"+(c.sym===SYMBOL?" on":"");
+      b.disabled=true;
+      b.innerHTML=
+        '<div class="stag"><b>'+c.tag+'</b><i>'+c.name+'</i></div>'+
+        '<div class="sprice" style="color:var(--dimmer)">로딩 중</div>'+
+        '<div class="schg" style="color:var(--dimmer)">데이터 확인 중</div>'+
+        '<div class="srow"><span style="color:var(--dimmer)">—</span><span style="color:var(--dimmer)">—</span></div>'+
+        '<div class="sage">전체 로드 및 계산 후 표시</div>';
+      box.appendChild(b);
+    }
+    return;
+  }
   const offAny=!!(OFFICIAL&&OFFICIAL.coins&&Object.keys(OFFICIAL.coins).length);
   const any=TICK||Object.keys(SNAPS).length||offAny;
   $("sumPanel").style.display=any?"block":"none";
@@ -2951,6 +2969,7 @@ async function run(injected,force){
     render(R);
     VIEW.set(R.sym,viewOf(R,doneText(R)));
     await refreshSummary(!injected);
+    SUM_READY=true;
     setProgress(1); setTimeout(()=>setProgress(null),700);
     setStatus(doneText(R),"live");
     return R;
@@ -2960,6 +2979,8 @@ async function run(injected,force){
     /* 직전에 성공한 예측이 있으면 지우지 않고 그대로 다시 보여 준다. */
     STATUS_SINCE=0;
     const keep=await restoreLast(SYMBOL);
+    try{await refreshSummary(true);}catch(_){}
+    SUM_READY=true;
     setStatus("실패: "+e.message+(keep?" · 직전 유효 예측 보존 ("+fmtS(keep.at)+" 기준)":""),"err");
     if(!injected)$("manualPanel").style.display="block";
     return null;
@@ -2996,6 +3017,7 @@ async function runAll(reason){
       await yieldUI();
     }
     await refreshSummary(true);
+    SUM_READY=true;
     const ok=out.filter(o=>o.R).length;
     const fail=out.filter(o=>!o.R).map(o=>o.coin.tag);
     STATUS_SINCE=0;
@@ -3154,14 +3176,15 @@ document.getElementById("tgNow").addEventListener("click",async()=>{
 });
 
 (async()=>{
+  renderSummary(true);
   const saved=await store.get(SYM_KEY);
   if(saved&&COINS.some(c=>c.sym===saved))SYMBOL=saved;
   document.getElementById("symLabel").textContent=symText();
   renderCoins(false);
+  renderSummary(true);
   await loadTG();
   await loadOfficialSignals();
   renderLog(await loadLog());
-  refreshSummary(true);
   run();
 })();
 /* 공식 신호 파일은 매시 갱신된다. 열어 둔 화면도 3분마다 새 파일을 확인해 바뀌면 다시 그린다 */
