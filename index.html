@@ -588,7 +588,7 @@ const LVL_VS="매우 강", LVL_S="강", LVL_N="보통", LVL_W="약";
 const normLvl=s=>{const t=String(s==null?"":s).replace(/\s+/g," ").trim();return t==="매우강"?LVL_VS:t;};
 const isStrongLvl=s=>{const t=normLvl(s);return t===LVL_S||t===LVL_VS;};
 /* 구성 캐시 형식 번호. 검증 지표 모양이 바뀌면 올려서 옛 캐시를 버린다. */
-const CACHE_VER=2;
+const CACHE_VER=3;
 
 const SPOT_HOSTS=["https://data-api.binance.vision","https://api.binance.com","https://api-gcp.binance.com"];
 const FUT_HOST="https://fapi.binance.com";
@@ -1503,6 +1503,8 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
   if(fs<15)throw new Error("시험에 쓸 기록이 모자란다");
   const W=(wts&&wts.length===K)?wts.slice():fams.map(()=>1/K);
   {let s=0;for(const x of W)s+=x;for(let k=0;k<K;k++)W[k]/=(s||1);}
+  /* 수축 계수가 주어지면 확률을 p' = 0.5 + a(p-0.5) 로 50% 쪽에 당겨 잰다. 주지 않으면 1(수축 없음). */
+  const shrinkA=(opt&&isFinite(opt.shrinkA))?Math.max(0,Math.min(1.5,opt.shrinkA)):1;
 
   const yMag=yRaw.map((v,i)=>Math.abs(v)/(vol[i]+EPS));
   const ySign=yRaw.map(v=>v>0?1:-1);
@@ -1529,7 +1531,7 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
     else{
       ref=new Array(trEnd).fill(0);
       for(let j=0;j<K;j++)for(let i=0;i<trEnd;i++)ref[i]+=W[j]*ms[j].trP[i];
-      for(let i=0;i<trEnd;i++)ref[i]=Math.abs(ref[i]-0.5);
+      for(let i=0;i<trEnd;i++)ref[i]=Math.abs(ref[i]-0.5)*shrinkA;
     }
     const thr=COVER.map(c=>c>=1?-1:quantile(ref,1-c));
 
@@ -1540,6 +1542,7 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
         per[j].push({p:pj,y:yRaw[i]});
         p+=W[j]*pj; mg+=W[j]*predMag(ms[j],X[i]);
       }
+      p=0.5+shrinkA*(p-0.5);
       const cf=p-0.5;
       yt.push(yRaw[i]); pr.push((2*p-1)*mg*vol[i]); ds.push(cf); cl.push(close[i]); vs.push(vol[i]);
       const abs=Math.abs(cf);
@@ -1603,14 +1606,35 @@ async function walkForward(X,yRaw,vol,close,fams,wts,onStep,opt){
             brierSkill:b0>0?1-(bs/arr.length)/b0:NaN};
   });
 
-  return {n:N,folds,rmse,rmse0,imp:(1-rmse/rmse0)*100,skill,famSkill,
+  const out={n:N,folds,rmse,rmse0,imp:(1-rmse/rmse0)*100,skill,famSkill,
           hit:tiers[0].hit, upBase:Math.max(upCnt,N-upCnt)/N*100, edge:tiers[0].edge,
           upShare:upCnt/N*100,
           ic:cv/(Math.sqrt(vt*vp)+EPS), pmae:pmae/N, nmae:nmae/N, sigma:rmse,
           sigmaN, cover1:c1/N*100, cover2:c2/N*100,
-          tiers,
+          tiers, shrinkA,
           absQ:{q50:quantile(ds.map(Math.abs),0.5),q80:quantile(ds.map(Math.abs),0.8),q90:quantile(ds.map(Math.abs),0.9)},
           absList:ds.map(v=>Math.abs(v)), p0};
+  /* 갈래 시험처럼 행마다 표본외 확률이 필요할 때만 싣는다. 검증 결과는 캐시에 저장되므로 평소에는 넣지 않는다. */
+  if(opt&&opt.keepPer)out.per=per;
+  return out;
+}
+
+/* 확률 수축 계수 a. 갈래 확률을 W로 합친 표본외 확률 p가 정답에 비해 얼마나 과한지 잰다.
+   p' = 0.5 + a(p-0.5) 로 두었을 때 Brier 를 가장 낮추는 값은 a = Σ(p-0.5)(y-0.5) / Σ(p-0.5)^2 (y는 상승 1, 하락 0). */
+function fitShrink(per,W){
+  const K=per?per.length:0;
+  if(!K||!per[0]||!per[0].length)return 1;
+  const n=per[0].length;
+  let num=0,den=0;
+  for(let i=0;i<n;i++){
+    let p=0;
+    for(let j=0;j<K&&j<W.length;j++)p+=W[j]*per[j][i].p;
+    const d=p-0.5, y=per[0][i].y>0?1:0;
+    num+=d*(y-0.5); den+=d*d;
+  }
+  if(!(den>1e-9))return 1;
+  const a=num/den;
+  return isFinite(a)?Math.max(0,Math.min(1.5,a)):1;
 }
 
 
@@ -1690,7 +1714,7 @@ function cacheOk(c,hasExt,hasMkt){
   if(!c||c.v!==CACHE_VER||!isFinite(c.at)||Date.now()-c.at>CACHE_MS)return false;
   if(c.hasMkt!==hasMkt)return false;
   if(c.useExt&&!hasExt)return false;
-  return CFGS[c.cfgIdx]&&Array.isArray(c.W)&&c.W.length===FAMS.length&&c.val;
+  return CFGS[c.cfgIdx]&&Array.isArray(c.W)&&c.W.length===FAMS.length&&isFinite(c.shrinkA)&&c.val;
 }
 /*
   코인 하나를 끝까지 계산하고 화면에 필요한 값만 담아 돌려준다.
@@ -1714,13 +1738,13 @@ async function compute(sym,injected,st,cache,force){
   const hasExt=ext.matched>MIN_BARS;
   const hasMkt=mkt.matched>MIN_BARS;
 
-  let best,W,val,candEdges,cfgIdx,useExt,reused=false;
+  let best,W,val,candEdges,cfgIdx,useExt,shrinkA=1,reused=false;
   if(!force&&!injected&&cacheOk(cache,hasExt,hasMkt)){
     cfgIdx=cache.cfgIdx; useExt=cache.useExt;
     const d=buildDesign(bars,useExt,CFGS[cfgIdx],hasMkt);
     if(d.meta.length>MIN_BARS){
       best={cfg:CFGS[cfgIdx],useExt,d};
-      W=cache.W.slice(); val=cache.val; candEdges=cache.candEdges||[]; reused=true;
+      W=cache.W.slice(); val=cache.val; candEdges=cache.candEdges||[]; shrinkA=cache.shrinkA; reused=true;
     }
   }
   if(!reused){
@@ -1754,19 +1778,24 @@ async function compute(sym,injected,st,cache,force){
     cfgIdx=best.ci; useExt=best.useExt;
     candEdges=cand.map(c=>c.selEdge);
     const F=flat(best.d), cut2=cutOf(F);
-    /* 갈래 무게. 절반은 똑같이 나누고 절반만 앞 구간 성적으로 가른다. */
+    /* 갈래 무게. 점수 차이를 연속으로 반영한다(온도 0.01의 softmax). 점수가 모두 음수여도 균등으로 퇴화하지 않는다. */
     st("갈래 시험",0.55);
     const fw=await walkForward(F.X.slice(0,cut2),F.y.slice(0,cut2),F.vol.slice(0,cut2),F.cl.slice(0,cut2),
               FAMS,null,(k,n)=>{st("갈래 시험 "+k+"/"+n,0.55+0.12*(k/n));},
-              {folds:3,minTrain:Math.floor(cut2*0.55),dirOnly:true});
-    const sk=fw.famSkill.map(x=>Math.max(0,x)), ssk=sk.reduce((a,b)=>a+b,0);
-    W=sk.map(x=>ssk>0?(0.5/FAMS.length+0.5*x/ssk):1/FAMS.length);
+              {folds:3,minTrain:Math.floor(cut2*0.55),dirOnly:true,keepPer:true});
+    const T_SOFTMAX=0.01;
+    const mxSk=Math.max(...fw.famSkill.map(x=>isFinite(x)?x:-1));
+    const ex=fw.famSkill.map(x=>Math.exp(((isFinite(x)?x:-1)-mxSk)/T_SOFTMAX));
+    const sex=ex.reduce((a,b)=>a+b,0);
+    W=ex.map(x=>sex>0?x/sex:1/FAMS.length);
     {let z=0;for(const x of W)z+=x;for(let k=0;k<W.length;k++)W[k]/=z;}
-    /* 검증은 선택에 쓰지 않은 분할 시각 이후 구간에서만 */
+    /* 확률 수축 계수. 방금 정한 무게로 합친 갈래 시험의 표본외 확률에서만 맞춘다(검증 구간은 보지 않는다). */
+    shrinkA=fitShrink(fw.per,W);
+    /* 검증은 선택에 쓰지 않은 분할 시각 이후 구간에서만. 확률은 같은 수축 계수로 잰다. */
     st("검증 중",0.68);
     val=await walkForward(F.X,F.y,F.vol,F.cl,FAMS,W,
               (k,n)=>{st("검증 "+k+"/"+n,0.68+0.22*(k/n));},
-              {folds:4,minTrain:cut2});
+              {folds:4,minTrain:cut2,shrinkA});
   }
   const cfgTag=best.cfg.tag+(best.useExt?"+선물":"");
   const ensTag=cfgTag+" · "+FAMS.map(f=>FAM_TAG[f]).join("+");
@@ -1789,6 +1818,7 @@ async function compute(sym,injected,st,cache,force){
     pIn+=W[k]*probUp(models[k],LR.rows[k]);
     magN+=W[k]*predMag(models[k],LR.rows[k]);
   }
+  pIn=0.5+shrinkA*(pIn-0.5);   /* 검증 성적과 같은 수축 확률 눈금 */
   const prob=pIn*100, conf=pIn-0.5;
   const yhat=2*conf*magN*liveVol;
   const price=liveBar.c*Math.exp(yhat);
@@ -1819,12 +1849,12 @@ async function compute(sym,injected,st,cache,force){
   }
   const diag={md,dirAgg:aggContrib(dirL),magAgg:aggContrib(magL),nameOk,sDirMean:sSum,
               aPP:a*100,tierName:tierOf(a)};
-  const newCache=injected?null:{v:CACHE_VER,at:reused?cache.at:Date.now(),cfgIdx,useExt,hasMkt,W,val,candEdges};
+  const newCache=injected?null:{v:CACHE_VER,at:reused?cache.at:Date.now(),cfgIdx,useExt,hasMkt,W,shrinkA,val,candEdges};
   return {
     sym,injected:!!injected,reused,host,ext,mkt,hasExt,hasMkt,
     bars:bars.map(b=>({t:b.t,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v})),
     nBars:bars.length,
-    candEdges,nCand:candEdges.length,ensTag,cfgTag,p:best.d.p,W,anchName,
+    candEdges,nCand:candEdges.length,ensTag,cfgTag,p:best.d.p,W,shrinkA,anchName,
     val,liveVol,liveBar:{t:liveBar.t,c:liveBar.c},pIn,prob,conf,magN,yhat,price,targetMs,sigmaLive,pred,lvl,note,
     diag,cache:newCache,log:null
   };
@@ -2333,7 +2363,7 @@ function bodyDir(){
   let h='<div class="msec"><span class="lab">계산 흐름</span><div class="steps">';
   h+='<div class="step"><span class="sl">지표</span><span class="sv">'+d.models[0].p+'개</span><span class="sn">표준화 후 ±'+WZ+' 절단</span></div>';
   h+='<div class="step"><span class="sl">원점수 가중평균</span><span class="sv">'+d.sDirMean.toFixed(4)+'</span><span class="sn">갈래 '+K+'개</span></div>';
-  h+='<div class="step out"><span class="sl">상승 확률</span><span class="sv">'+d.prob.toFixed(2)+'%</span><span class="sn">갈래별 보정 확률의 가중평균</span></div>';
+  h+='<div class="step out"><span class="sl">상승 확률</span><span class="sv">'+d.prob.toFixed(2)+'%</span><span class="sn">'+(isFinite(d.shrinkA)?'가중평균을 수축계수 '+d.shrinkA.toFixed(2)+'로 50% 쪽에 당김':'갈래별 보정 확률의 가중평균')+'</span></div>';
   h+='</div></div>';
   h+='<div class="msec"><span class="lab">갈래별 원점수와 확률 보정</span>';
   h+='<div class="fx">확률 = 1 / ( 1 + <em>e</em><sup>−( 기울기 × 원점수 + 절편 )</sup> )</div>';
@@ -2342,10 +2372,11 @@ function bodyDir(){
     h+='<tr><td>'+m.tag+'</td><td class="muted">'+m.alphaD+'</td><td>'+m.sDir.toFixed(4)+
        '</td><td class="muted">'+m.cal.a.toFixed(2)+'</td><td class="muted">'+m.cal.b.toFixed(3)+
        '</td><td class="muted">'+(m.calSrc||"—")+'</td><td>'+(m.pK*100).toFixed(2)+'%</td></tr>';
-  h+='<tr class="hl"><td>가중평균</td><td class="muted">—</td><td>'+d.sDirMean.toFixed(4)+
+  h+='<tr class="hl"><td>'+(isFinite(d.shrinkA)?'가중평균 → 수축':'가중평균')+'</td><td class="muted">—</td><td>'+d.sDirMean.toFixed(4)+
      '</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td>'+d.prob.toFixed(2)+'%</td></tr>';
   h+='</tbody></table>';
-  h+='<p class="mnote">보정은 학습에 쓰지 않은 최근 홀드아웃 구간으로 맞춘다. 검증 성적도 같은 확률 눈금으로 산출한다.</p></div>';
+  h+='<p class="mnote">보정은 학습에 쓰지 않은 최근 홀드아웃 구간으로 맞춘다. 검증 성적도 같은 확률 눈금으로 산출한다.'+
+    (isFinite(d.shrinkA)?' 마지막에 가중평균 확률 p를 0.5 + '+d.shrinkA.toFixed(2)+' × (p − 0.5) 로 50% 쪽에 당겨 과신을 줄인다(수축계수).':'' )+'</p></div>';
   h+=contribBlock(d.dirAgg,"지표별 기여 · 갈래 "+K+"개 평균 · 로그 오즈",
      "오른쪽은 상승, 왼쪽은 하락 방향 기여."+(d.nameOk?"":" 일부 지표는 번호로 표시."));
   return h;
@@ -2803,7 +2834,7 @@ const LAST_KEY=sym=>"fx1h:last:"+sym;
 function keepable(R){
   return {sym:R.sym,prob:R.prob,conf:R.conf,magN:R.magN,yhat:R.yhat,price:R.price,targetMs:R.targetMs,
     pred:R.pred,lvl:R.lvl,note:R.note,sigmaLive:R.sigmaLive,liveVol:R.liveVol,liveBar:R.liveBar,
-    ensTag:R.ensTag,cfgTag:R.cfgTag,W:R.W,p:R.p,anchName:R.anchName,hasMkt:R.hasMkt,hasExt:R.hasExt,
+    ensTag:R.ensTag,cfgTag:R.cfgTag,W:R.W,shrinkA:R.shrinkA,p:R.p,anchName:R.anchName,hasMkt:R.hasMkt,hasExt:R.hasExt,
     ext:R.ext,mkt:R.mkt,nBars:R.nBars,nCand:R.nCand,candEdges:R.candEdges,reused:R.reused,host:R.host,
     pIn:R.pIn,val:R.val,diag:R.diag,bars:R.bars.slice(-90),at:Date.now(),stale:true};
 }
@@ -2826,7 +2857,7 @@ async function restoreLast(sym){
 
 /* 화면 그리기. 지금 보고 있는 코인일 때만 부른다. */
 function render(R){
-  const {val,ensTag,hasMkt,liveBar,liveVol,W,anchName,
+  const {val,ensTag,hasMkt,liveBar,liveVol,W,shrinkA,anchName,
          prob,conf,magN,yhat,price,targetMs,pred,lvl,note,bars,sigmaLive,diag}=R;
   const mktTag=hasMkt?(" · "+anchName+" 포함"):"";
   const tgt=targetMs+BAR_MS;   /* 표시용 목표 시각 = 예측 대상 봉의 마감 */
@@ -2873,7 +2904,7 @@ function render(R){
     sigma:sigmaLive,sigmaN:val.sigmaN,cover1:val.cover1,upShare:val.upShare,upBase:val.upBase,
     absQ:val.absQ,absList:val.absList,tiers:val.tiers,skill:val.skill,
     n:val.n,hit:val.hit,edge:val.edge,
-    aPP:diag.aPP,lvl,tierName:diag.tierName,
+    aPP:diag.aPP,lvl,tierName:diag.tierName,shrinkA:R.shrinkA,
     models:diag.md,dirAgg:diag.dirAgg,magAgg:diag.magAgg,nameOk:diag.nameOk,openKind:null
   };
   ["btnDir","btnSig","btnPred"].forEach(id=>{$(id).disabled=false;});
@@ -2935,7 +2966,7 @@ function render(R){
     const tried=(R.candEdges||[]).filter(isFinite);
     const wtxt=FAMS.map((f,k)=>FAM_TAG[f]+" "+(W[k]*100).toFixed(0)+"%").join(", ");
     verdict+=" 후보 "+R.nCand+"개"+(tried.length?"(앞 구간 "+Math.min(...tried).toFixed(1)+"~"+Math.max(...tried).toFixed(1)+"p)":"")+
-      " 중 "+R.cfgTag+" 선택. 무게 "+wtxt+".";
+      " 중 "+R.cfgTag+" 선택. 무게 "+wtxt+(isFinite(shrinkA)?" · 수축계수 "+shrinkA.toFixed(2):"")+".";
   }
   $("verdict").textContent=verdict;
   drawChart(bars,pred,sigmaLive);
