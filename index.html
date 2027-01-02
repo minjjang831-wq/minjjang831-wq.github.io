@@ -1827,11 +1827,13 @@ async function compute(sym,injected,st,cache,force){
   const targetMs=liveBar.t+BAR_MS;          /* 예측 대상 봉의 시작 시각. 이 봉의 종가가 정답이다 */
   const sigmaLive=val.sigmaN*liveVol;
   const a=Math.abs(conf);
-  const lvlOf=x=>x>=val.absQ.q90?LVL_VS:(x>=val.absQ.q80?LVL_S:(x>=val.absQ.q50?LVL_N:LVL_W));
-  const tierOf=x=>x>=val.absQ.q90?COVER_NAME[3]:(x>=val.absQ.q80?COVER_NAME[2]:(x>=val.absQ.q50?COVER_NAME[1]:COVER_NAME[0]));
+  /* 신호 세기가 0이면(수축계수 0으로 상승 확률이 정확히 50%) 검증 경계도 모두 0이라 >= 비교만으로 '매우 강'이 된다.
+     방향 판단이 없는 상태이므로 등급은 '약', 설명은 신호 없음으로 둔다(POL 추가 때 발견). */
+  const lvlOf=x=>!(x>0)?LVL_W:(x>=val.absQ.q90?LVL_VS:(x>=val.absQ.q80?LVL_S:(x>=val.absQ.q50?LVL_N:LVL_W)));
+  const tierOf=x=>!(x>0)?COVER_NAME[0]:(x>=val.absQ.q90?COVER_NAME[3]:(x>=val.absQ.q80?COVER_NAME[2]:(x>=val.absQ.q50?COVER_NAME[1]:COVER_NAME[0])));
   const lvl=lvlOf(a);
   const pred={ret:yhat,price,base:liveBar.c,targetMs,prob,lvl};
-  const note={[LVL_VS]:"검증 구간 상위 10% 세기.",[LVL_S]:"검증 구간 상위 20% 세기.",[LVL_N]:"중간 세기.",[LVL_W]:"약한 신호. 참고만."}[lvl];
+  const note=!(a>0)?"신호 없음: 상승 확률 50.0%, 방향 판단 없음(수축계수 0).":({[LVL_VS]:"검증 구간 상위 10% 세기.",[LVL_S]:"검증 구간 상위 20% 세기.",[LVL_N]:"중간 세기.",[LVL_W]:"약한 신호. 참고만."}[lvl]);
 
   /* 세부 연산 팝업에 쓸 중간값 */
   const anchName=ANCHOR_NAME(sym);
